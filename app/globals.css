@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@import "@fontsource-variable/kantumruy-pro/wght.css";
+
+@theme {
+  --font-sans: "Kantumruy Pro Variable", "Khmer OS", system-ui, sans-serif;
+  --color-paper: #f3f5f4;
+  --color-line: #d6dddb;
+  --color-ink: #17282b;
+  --color-soft: #56686b;
+  --color-frame: #14363d;
+  --color-accent: #b04a0a;
+  --color-accent-dark: #8f3b06;
+  --color-ok: #17683f;
+  --color-info: #1c5688;
+  --color-warn: #875400;
+  --color-bad: #a82323;
+}
+
+@layer base {
+  /* Khmer stacks vowels and subscripts above and below the line, so it needs the extra height. */
+  body {
+    @apply bg-paper text-ink font-sans text-[15px] leading-7 antialiased;
+  }
+  h1 {
+    @apply text-2xl leading-10 font-semibold;
+  }
+  h2 {
+    @apply text-lg leading-8 font-semibold;
+  }
+  a,
+  button,
+  summary,
+  select {
+    @apply cursor-pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border border-line bg-white p-4 sm:p-5;
+  }
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-white px-4 py-1.5 font-medium whitespace-nowrap hover:border-soft disabled:opacity-50;
+  }
+  .btn-main {
+    @apply border-accent bg-accent text-white hover:border-accent-dark hover:bg-accent-dark;
+  }
+  .btn-bad {
+    @apply border-bad text-bad hover:border-bad hover:bg-bad hover:text-white;
+  }
+  .input {
+    @apply block min-h-11 w-full min-w-0 rounded-md border border-[#9fadab] bg-white px-3 py-1.5 text-base;
+  }
+  .label {
+    @apply mb-1 block font-medium;
+  }
+  .link {
+    @apply font-medium text-info underline-offset-4 hover:underline;
+  }
+  .tbl {
+    @apply w-full text-left;
+  }
+  .tbl th {
+    @apply border-b border-line px-3 py-2 text-sm font-medium whitespace-nowrap text-soft;
+  }
+  .tbl td {
+    @apply border-b border-line px-3 py-2.5 align-top;
+  }
+  .tbl tr:last-child td {
+    @apply border-b-0;
+  }
+  .tbl .n {
+    @apply text-right whitespace-nowrap tabular-nums;
+  }
+}

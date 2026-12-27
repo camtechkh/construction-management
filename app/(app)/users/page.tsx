@@ -1,0 +1,71 @@
+import type { Metadata } from "next";
+import { ActionForm } from "@/components/action-form";
+import { Badge, PageHeader } from "@/components/ui";
+import { createUser, resetPassword, toggleUser } from "@/lib/actions";
+import { requireAdmin } from "@/lib/auth";
+import { query } from "@/lib/db";
+import { ROLE } from "@/lib/format";
+
+export const metadata: Metadata = { title: "អ្នកប្រើប្រាស់" };
+
+export default async function Users() {
+  const admin = await requireAdmin();
+  const users = await query("SELECT id, username, name, role, active FROM users ORDER BY id");
+  return (
+    <>
+      <PageHeader title="អ្នកប្រើប្រាស់" />
+      <div className="space-y-6">
+        <ul className="card divide-y divide-line py-1!">
+          {users.map((u) => (
+            <li key={u.id} className="py-3">
+              <p className="font-medium">
+                {u.name} <span className="font-normal text-soft">({u.username})</span> {!u.active && <Badge tone="muted">បានបិទ</Badge>}
+              </p>
+              <p className="text-sm text-soft">{ROLE[u.role]}</p>
+              {u.id !== admin.id && (
+                <details className="mt-1">
+                  <summary className="link">គ្រប់គ្រងគណនី</summary>
+                  <div className="mt-3 flex flex-wrap items-end gap-6">
+                    <ActionForm action={resetPassword.bind(null, u.id)} submit="ប្ដូរពាក្យសម្ងាត់" submitClass="btn" className="flex flex-wrap items-end gap-2">
+                      <div>
+                        <label className="label" htmlFor={`pw-${u.id}`}>ពាក្យសម្ងាត់ថ្មី</label>
+                        <input id={`pw-${u.id}`} name="password" type="password" minLength={8} required autoComplete="new-password" className="input" />
+                      </div>
+                    </ActionForm>
+                    <ActionForm action={toggleUser.bind(null, u.id)} submit={u.active ? "បិទគណនី" : "បើកគណនីវិញ"} submitClass={u.active ? "btn btn-bad" : "btn"} />
+                  </div>
+                </details>
+              )}
+            </li>
+          ))}
+        </ul>
+        <section className="card">
+          <h2 className="mb-3">បន្ថែមអ្នកប្រើ</h2>
+          <ActionForm key={users.length} action={createUser} submit="បង្កើតគណនី">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="name">ឈ្មោះ</label>
+                <input id="name" name="name" required className="input" />
+              </div>
+              <div>
+                <label className="label" htmlFor="username">ឈ្មោះគណនី (អក្សរឡាតាំង)</label>
+                <input id="username" name="username" required autoComplete="off" autoCapitalize="none" className="input" />
+              </div>
+              <div>
+                <label className="label" htmlFor="role">តួនាទី</label>
+                <select id="role" name="role" defaultValue="staff" className="input">
+                  <option value="staff">{ROLE.staff}</option>
+                  <option value="admin">{ROLE.admin}</option>
+                </select>
+              </div>
+              <div>
+                <label className="label" htmlFor="password">ពាក្យសម្ងាត់ (យ៉ាងតិច 8 តួ)</label>
+                <input id="password" name="password" type="password" minLength={8} required autoComplete="new-password" className="input" />
+              </div>
+            </div>
+          </ActionForm>
+        </section>
+      </div>
+    </>
+  );
+}

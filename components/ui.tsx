@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "./link";
 import type { ReactNode } from "react";
 import type { Tone } from "@/lib/format";
 
@@ -29,7 +29,7 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
 export function Table({ children, empty }: { children: ReactNode; empty?: ReactNode }) {
   if (empty) return <div className="card text-soft">{empty}</div>;
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-white">
+    <div className="overflow-x-auto rounded-lg border border-[#b9c5c2] bg-white">
       <table className="tbl">{children}</table>
     </div>
   );
@@ -46,6 +46,10 @@ export function Details({ items }: { items: [string, ReactNode][] }) {
       ))}
     </dl>
   );
+}
+
+export function ExportLink({ kind, params = {} }: { kind: string; params?: Record<string, string> }) {
+  return <Link className="btn" href={`/print/${kind}?${new URLSearchParams(params)}`}>ទាញចេញ / បោះពុម្ព</Link>;
 }
 
 export const PAGE_SIZE = 50;

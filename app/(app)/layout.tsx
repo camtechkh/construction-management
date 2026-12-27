@@ -3,18 +3,14 @@ import { Flash } from "@/components/flash";
 import { Nav } from "@/components/nav";
 import { logout } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
-import { query } from "@/lib/db";
+import { getBusiness } from "@/lib/business";
 import { ROLE } from "@/lib/format";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
+  const [user, business] = await Promise.all([requireUser(), getBusiness()]);
   const admin = user.role === "admin";
-  const [{ n }] = await query(
-    "SELECT count(*) AS n FROM change_requests WHERE status = 'pending' AND ($1 OR requested_by = $2)",
-    [admin, user.id],
-  );
   const groups = [
-    { items: [{ href: "/", label: "ទិដ្ឋភាពទូទៅ" }, { href: "/requests", label: "សំណើសុំកែ", count: n }] },
+    { items: [{ href: "/", label: "ទិដ្ឋភាពទូទៅ" }, { href: "/requests", label: "សំណើសុំកែ", count: user.pending }] },
     {
       title: "ស្តុកសម្ភារៈ",
       items: [
@@ -35,9 +31,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     {
       title: "ផ្សេងៗ",
       items: [
+        { href: "/closing", label: "បិទបញ្ជី" },
         { href: "/projects", label: "ការដ្ឋាន" },
         ...(admin
           ? [
+              { href: "/business", label: "អាជីវកម្ម និង Logo" },
               { href: "/users", label: "អ្នកប្រើប្រាស់" },
               { href: "/audit", label: "កំណត់ហេតុសកម្មភាព" },
             ]
@@ -48,14 +46,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   return (
     <>
-      <Nav groups={groups}>
+      <Nav groups={groups} business={business}>
         <p className="font-medium">{user.name}</p>
         <p className="text-sm text-white/70">{ROLE[user.role]}</p>
         <form action={logout}>
           <button className="mt-2 min-h-11 underline underline-offset-4">ចាកចេញ</button>
         </form>
       </Nav>
-      <main className="p-4 sm:p-6 lg:ml-64">
+      <main className="p-4 sm:p-6 lg:ml-(--nav)">
         <div className="mx-auto max-w-6xl">
           <Suspense>
             <Flash />

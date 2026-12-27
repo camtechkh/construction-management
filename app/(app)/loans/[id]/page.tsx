@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { ChangeForm, Fold } from "@/components/change-form";
+import { DateInput } from "@/components/date-input";
 import { Fields } from "@/components/fields";
 import { Details, PageHeader } from "@/components/ui";
 import { returnTool } from "@/lib/actions";
@@ -36,7 +37,7 @@ export default async function Loan({ params }: IdParams) {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="label" htmlFor="in_date">ថ្ងៃប្រគល់វិញ <span className="text-bad">*</span></label>
-                  <input id="in_date" name="returned_date" type="date" required defaultValue={today()} className="input" />
+                  <DateInput id="in_date" name="returned_date" required defaultValue={today()} />
                 </div>
                 <div>
                   <label className="label" htmlFor="return_condition">ស្ថានភាពពេលប្រគល់ <span className="text-bad">*</span></label>

@@ -1,5 +1,6 @@
 import type { Field, Values } from "@/lib/fields";
 import { query } from "@/lib/db";
+import { DateInput } from "./date-input";
 
 const SUGGEST = {
   material_categories: "SELECT DISTINCT category AS v FROM materials WHERE category IS NOT NULL AND NOT archived ORDER BY 1",
@@ -38,6 +39,8 @@ export async function Fields({ fields, values = {} }: { fields: Field[]; values?
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
+            ) : f.type === "date" ? (
+              <DateInput id={f.key} name={f.key} required={f.required} defaultValue={String(values[f.key] ?? "")} />
             ) : (
               <input
                 {...common}

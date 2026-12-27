@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Badge, Filters, PageHeader, PAGE_SIZE, Pager, Table } from "@/components/ui";
+import Link from "@/components/link";
+import { Badge, ExportLink, Filters, PageHeader, PAGE_SIZE, Pager, Table } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { num } from "@/lib/format";
-import { like, readSearch, type Search } from "@/lib/params";
+import { listMaterials } from "@/lib/lists";
+import { readSearch, type Search } from "@/lib/params";
 
 export const metadata: Metadata = { title: "បញ្ជីសម្ភារៈ" };
 
@@ -12,20 +13,14 @@ export default async function Materials({ searchParams }: { searchParams: Search
   await requireUser();
   const { params, page } = await readSearch(searchParams, ["q", "category", "low"]);
   const [rows, categories] = await Promise.all([
-    query(
-      `SELECT *, count(*) OVER () AS total FROM materials
-       WHERE NOT archived AND ($1::text IS NULL OR name ILIKE $1 OR code ILIKE $1)
-         AND ($2::text IS NULL OR category = $2) AND (NOT $3 OR qty <= min_qty)
-       ORDER BY name, id LIMIT ${PAGE_SIZE} OFFSET $4`,
-      [like(params.q), params.category ?? null, !!params.low, (page - 1) * PAGE_SIZE],
-    ),
+    listMaterials(params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
     query("SELECT DISTINCT category AS v FROM materials WHERE category IS NOT NULL AND NOT archived ORDER BY 1"),
   ]);
   const total = rows[0]?.total ?? 0;
   return (
     <>
       <PageHeader title="បញ្ជីសម្ភារៈ" sub={`${num(total)} មុខ`}>
-        <a className="btn" href="/export/materials">ទាញយក Excel (CSV)</a>
+        <ExportLink kind="materials" params={params} />
         <Link className="btn btn-main" href="/materials/new">បន្ថែមសម្ភារៈ</Link>
       </PageHeader>
       <Filters>

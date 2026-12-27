@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { CheckoutForm } from "@/components/checkout-form";
 import { Fields } from "@/components/fields";
 import { PageHeader } from "@/components/ui";

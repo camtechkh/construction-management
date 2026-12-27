@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Fields } from "@/components/fields";
 import { SlipForm, type MaterialOption } from "@/components/slip-form";
 import { PageHeader } from "@/components/ui";

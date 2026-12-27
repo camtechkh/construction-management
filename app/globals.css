@@ -3,8 +3,10 @@
 
 @theme {
   --font-sans: "Kantumruy Pro Variable", "Khmer OS", system-ui, sans-serif;
+  --text-sm: 0.9375rem;
+  --text-base: 1.0625rem;
   --color-paper: #f3f5f4;
-  --color-line: #d6dddb;
+  --color-line: #ccd6d3;
   --color-ink: #17282b;
   --color-soft: #56686b;
   --color-frame: #14363d;
@@ -16,10 +18,15 @@
   --color-bad: #a82323;
 }
 
+/* Width of the desktop menu: follows the chosen text size, but never crowds the page. */
+:root {
+  --nav: min(16rem, 25vw);
+}
+
 @layer base {
   /* Khmer stacks vowels and subscripts above and below the line, so it needs the extra height. */
   body {
-    @apply bg-paper text-ink font-sans text-[15px] leading-7 antialiased;
+    @apply bg-paper text-ink font-sans text-base leading-7 antialiased;
   }
   h1 {
     @apply text-2xl leading-10 font-semibold;
@@ -58,6 +65,13 @@
   .label {
     @apply mb-1 block font-medium;
   }
+  /* The browser draws dates in its own order, so its text is hidden and ours is laid on top. */
+  .date-native {
+    color: transparent;
+  }
+  .date-native::-webkit-datetime-edit {
+    opacity: 0;
+  }
   .link {
     @apply font-medium text-info underline-offset-4 hover:underline;
   }
@@ -65,15 +79,107 @@
     @apply w-full text-left;
   }
   .tbl th {
-    @apply border-b border-line px-3 py-2 text-sm font-medium whitespace-nowrap text-soft;
+    @apply border-r border-b border-line bg-[#e6ecea] px-3 py-2 text-sm font-semibold whitespace-nowrap;
   }
   .tbl td {
-    @apply border-b border-line px-3 py-2.5 align-top;
+    @apply border-r border-b border-line px-3 py-2.5 align-top transition-colors duration-100;
+  }
+  .tbl :is(th, td):last-child {
+    @apply border-r-0;
+  }
+  .tbl tbody tr:hover td {
+    @apply bg-accent/5;
+  }
+  .tbl tbody td:hover {
+    @apply bg-accent/15 shadow-[inset_0_0_0_1px_var(--color-accent)];
   }
   .tbl tr:last-child td {
     @apply border-b-0;
   }
   .tbl .n {
     @apply text-right whitespace-nowrap tabular-nums;
+  }
+}
+
+/* Paper for print and picture export. Sized in em of the sheet's own font, so the
+   text-size setting of the app never changes what comes out of the printer. */
+@layer components {
+  .sheet {
+    @apply bg-white text-black;
+    box-sizing: border-box;
+    line-height: 1.75;
+    break-after: page;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .sheet:last-child {
+    break-after: auto;
+  }
+  .sheet-business {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    padding-bottom: 0.7em;
+    border-bottom: 2px solid var(--color-frame);
+  }
+  .sheet-business img {
+    width: 5em;
+    height: 5em;
+    object-fit: contain;
+  }
+  .sheet-business strong {
+    display: block;
+    font-size: 1.45em;
+    color: var(--color-frame);
+  }
+  .sheet-printed {
+    margin-left: auto;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .sheet-title {
+    margin-top: 0.7em;
+    text-align: center;
+    font-size: 1.35em;
+    font-weight: 600;
+  }
+  .sheet-sub {
+    text-align: center;
+    padding-bottom: 0.9em;
+  }
+  .sheet-heading {
+    font-weight: 600;
+    padding-bottom: 0.3em;
+  }
+  .sheet-section {
+    padding-bottom: 1.2em;
+  }
+  .sheet table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .sheet :is(th, td) {
+    border: 1px solid #7d8b89;
+    padding: 0.2em 0.5em;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .sheet th {
+    background: #e2e9e7;
+    font-weight: 600;
+    overflow-wrap: normal;
+  }
+  .sheet .r {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet .short {
+    white-space: nowrap;
+  }
+  .sheet-foot {
+    margin-top: auto;
+    text-align: center;
+    color: #444;
   }
 }

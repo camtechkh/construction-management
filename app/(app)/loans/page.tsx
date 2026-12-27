@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LoanTable } from "@/components/loan-table";
-import { Filters, PageHeader, PAGE_SIZE, Pager } from "@/components/ui";
+import { ExportLink, Filters, PageHeader, PAGE_SIZE, Pager } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { num } from "@/lib/format";
 import { listLoans } from "@/lib/lists";
@@ -16,7 +16,7 @@ export default async function Loans({ searchParams }: { searchParams: Search }) 
   return (
     <>
       <PageHeader title="ប្រគល់វិញ និងប្រវត្តិ" sub={`${num(total)} កំណត់ត្រា`}>
-        <a className="btn" href="/export/loans">ទាញយក Excel (CSV)</a>
+        <ExportLink kind="loans" params={params} />
       </PageHeader>
       <Filters>
         <input className="input sm:w-64" name="q" defaultValue={params.q} placeholder="លេខកូដ, ឈ្មោះ, អ្នកយកប្រើ" aria-label="ស្វែងរក" />

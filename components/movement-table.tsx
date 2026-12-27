@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "./link";
 import type { User } from "@/lib/auth";
 import type { Row } from "@/lib/db";
 import { day, MOVEMENT_TYPE, num } from "@/lib/format";

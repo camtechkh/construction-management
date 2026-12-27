@@ -10,6 +10,7 @@ const CONSTRAINTS: Record<string, string> = {
   users_username: "ឈ្មោះគណនីនេះមានរួចហើយ",
   loans_one_open: "គ្រឿងម៉ូទ័រនេះកំពុងប្រើក្រៅឃ្លាំងរួចហើយ",
   loan_dates: "ថ្ងៃប្រគល់វិញ មិនអាចមុនថ្ងៃបើកចេញបានទេ",
+  closings_period: "បញ្ជីសម្រាប់រយៈពេលនេះបានបិទរួចហើយ",
   change_requests_one_pending: "ទិន្នន័យនេះមានសំណើសុំកែកំពុងរង់ចាំរួចហើយ",
 };
 

@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ActionForm } from "@/components/action-form";
 import { Fields } from "@/components/fields";
-import { PageHeader, Table } from "@/components/ui";
+import { ExportLink, PageHeader, Table } from "@/components/ui";
 import { createRecord } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { query } from "@/lib/db";
@@ -20,7 +20,9 @@ export default async function Projects() {
   );
   return (
     <>
-      <PageHeader title="ការដ្ឋាន" sub="ប្រើសម្រាប់កត់ត្រាថា សម្ភារៈ និងគ្រឿងម៉ូទ័រទៅការដ្ឋានណា។" />
+      <PageHeader title="ការដ្ឋាន" sub="ប្រើសម្រាប់កត់ត្រាថា សម្ភារៈ និងគ្រឿងម៉ូទ័រទៅការដ្ឋានណា។">
+        <ExportLink kind="projects" />
+      </PageHeader>
       <div className="space-y-6">
         <Table empty={!rows.length && "មិនទាន់មានការដ្ឋានទេ។"}>
           <thead><tr><th>ការដ្ឋាន</th><th className="n">សម្ភារៈបើកចេញ</th><th className="n">គ្រឿងម៉ូទ័រកំពុងប្រើ</th><th /></tr></thead>

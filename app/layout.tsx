@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { fontPercent } from "@/lib/font-size";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,9 +9,10 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const size = fontPercent((await cookies()).get("fs")?.value);
   return (
-    <html lang="km">
+    <html lang="km" style={{ fontSize: `${size}%` }}>
       <body>{children}</body>
     </html>
   );

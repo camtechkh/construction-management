@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
+import { DateInput } from "@/components/date-input";
 import { MovementTable } from "@/components/movement-table";
-import { Filters, PageHeader, PAGE_SIZE, Pager } from "@/components/ui";
+import { ExportLink, Filters, PageHeader, PAGE_SIZE, Pager } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { num } from "@/lib/format";
@@ -20,7 +21,7 @@ export default async function Movements({ searchParams }: { searchParams: Search
   return (
     <>
       <PageHeader title="ប្រវត្តិចេញចូល" sub={`${num(total)} កំណត់ត្រា`}>
-        <a className="btn" href={`/export/movements?${new URLSearchParams(params)}`}>ទាញយក Excel (CSV)</a>
+        <ExportLink kind="movements" params={params} />
       </PageHeader>
       <Filters>
         <input className="input sm:w-56" name="q" defaultValue={params.q} placeholder="សម្ភារៈ, អ្នកទទួល, លេខប័ណ្ណ" aria-label="ស្វែងរក" />
@@ -34,8 +35,8 @@ export default async function Movements({ searchParams }: { searchParams: Search
           <option value="">គ្រប់ការដ្ឋាន</option>
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
-        <label className="text-sm text-soft">ពីថ្ងៃ<input className="input w-auto text-ink" type="date" name="from" defaultValue={params.from} /></label>
-        <label className="text-sm text-soft">ដល់ថ្ងៃ<input className="input w-auto text-ink" type="date" name="to" defaultValue={params.to} /></label>
+        <label className="text-sm text-soft">ពីថ្ងៃ<DateInput name="from" defaultValue={params.from} /></label>
+        <label className="text-sm text-soft">ដល់ថ្ងៃ<DateInput name="to" defaultValue={params.to} /></label>
       </Filters>
       <MovementTable rows={rows} user={user} />
       <Pager path="/movements" params={params} page={page} total={total} />

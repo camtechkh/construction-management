@@ -1,6 +1,7 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import type { User } from "./auth";
+import { assertOpen } from "./closing";
 import type { Row } from "./db";
 import { UserError } from "./errors";
 import { fieldsFor, type Entity, type Field, type Values } from "./fields";
@@ -127,6 +128,7 @@ export function checkAction(entity: Entity, row: Row, action: Action) {
  */
 export async function applyChange(c: PoolClient, user: User, entity: Entity, row: Row, action: Action, changes: Values) {
   checkAction(entity, row, action);
+  if (entity === "movement") await assertOpen(c, row.date, String(changes.date ?? row.date));
 
   if (action === "update") {
     const { qty, ...columns } = changes;

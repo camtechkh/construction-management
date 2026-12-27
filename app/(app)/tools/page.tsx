@@ -1,30 +1,22 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Badge, Filters, PageHeader, PAGE_SIZE, Pager, Table } from "@/components/ui";
+import Link from "@/components/link";
+import { Badge, ExportLink, Filters, PageHeader, PAGE_SIZE, Pager, Table } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { query } from "@/lib/db";
 import { num, TOOL_STATUS } from "@/lib/format";
-import { like, readSearch, type Search } from "@/lib/params";
+import { listTools } from "@/lib/lists";
+import { readSearch, type Search } from "@/lib/params";
 
 export const metadata: Metadata = { title: "បញ្ជីគ្រឿងម៉ូទ័រ" };
 
 export default async function Tools({ searchParams }: { searchParams: Search }) {
   await requireUser();
   const { params, page } = await readSearch(searchParams, ["q", "status"]);
-  const rows = await query(
-    `SELECT t.*, l.id AS loan_id, l.borrower, p.name AS project, count(*) OVER () AS total
-     FROM tools t LEFT JOIN loans l ON l.tool_id = t.id AND l.returned_date IS NULL AND NOT l.voided
-     LEFT JOIN projects p ON p.id = l.project_id
-     WHERE NOT t.archived AND ($1::text IS NULL OR concat_ws(' ', t.code, t.name, t.brand, t.model, t.serial_no, t.category) ILIKE $1)
-       AND ($2::text IS NULL OR t.status = $2)
-     ORDER BY t.code LIMIT ${PAGE_SIZE} OFFSET $3`,
-    [like(params.q), params.status ?? null, (page - 1) * PAGE_SIZE],
-  );
+  const rows = await listTools(params, PAGE_SIZE, (page - 1) * PAGE_SIZE);
   const total = rows[0]?.total ?? 0;
   return (
     <>
       <PageHeader title="បញ្ជីគ្រឿងម៉ូទ័រ" sub={`${num(total)} គ្រឿង`}>
-        <a className="btn" href="/export/tools">ទាញយក Excel (CSV)</a>
+        <ExportLink kind="tools" params={params} />
         <Link className="btn btn-main" href="/tools/new">បន្ថែមគ្រឿងម៉ូទ័រ</Link>
       </PageHeader>
       <Filters>

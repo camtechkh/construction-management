@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ChangeList } from "@/components/change-list";
-import { PageHeader, PAGE_SIZE, Pager, Table } from "@/components/ui";
+import { ExportLink, PageHeader, PAGE_SIZE, Pager, Table } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { time } from "@/lib/format";
@@ -21,7 +21,9 @@ export default async function Audit({ searchParams }: { searchParams: Search }) 
   ]);
   return (
     <>
-      <PageHeader title="កំណត់ហេតុសកម្មភាព" sub="រាល់ការបង្កើត ការកែ ការលុប និងការអនុម័ត។" />
+      <PageHeader title="កំណត់ហេតុសកម្មភាព" sub="រាល់ការបង្កើត ការកែ ការលុប និងការអនុម័ត។">
+        <ExportLink kind="audit" />
+      </PageHeader>
       <Table empty={!rows.length && "មិនទាន់មានសកម្មភាពទេ។"}>
         <thead><tr><th>ពេលវេលា</th><th>សកម្មភាព</th></tr></thead>
         <tbody>

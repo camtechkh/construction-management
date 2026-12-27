@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { login } from "@/lib/actions";
 import { getUser } from "@/lib/auth";
+import { getBusiness } from "@/lib/business";
 import { query } from "@/lib/db";
 
 export const metadata: Metadata = { title: "ចូលគណនី" };
@@ -25,10 +26,13 @@ async function setupProblem() {
 export default async function LoginPage() {
   if (await getUser()) redirect("/");
   const problem = await setupProblem();
+  const business = problem ? null : await getBusiness();
   return (
     <main className="grid min-h-dvh place-items-center bg-frame p-4">
       <div className="w-full max-w-sm rounded-lg bg-white p-6">
-        <h1>ឃ្លាំងសំណង់</h1>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {business?.logo && <img src={business.logo} alt="" className="mb-3 h-20 object-contain" />}
+        <h1>{business?.name ?? "ឃ្លាំងសំណង់"}</h1>
         <p className="mb-5 text-soft">គ្រប់គ្រងសម្ភារៈ និងគ្រឿងម៉ូទ័រ</p>
         {problem ? (
           <p role="alert" className="rounded-md bg-warn/12 p-3 text-warn">{problem}</p>

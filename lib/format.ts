@@ -5,10 +5,17 @@ export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).fo
 export const num = (n: number | null | undefined, digits = 3) =>
   n == null ? "–" : n.toLocaleString("en-US", { maximumFractionDigits: digits });
 
-export const day = (d: string | null | undefined) => (d ? d.split("-").reverse().join("/") : "–");
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** 2026-12-27 becomes 27-Dec-2026. */
+export const day = (d: string | null | undefined) => {
+  if (!d) return "–";
+  const [y, m, dd] = d.split("-");
+  return `${dd}-${MONTHS[Number(m) - 1]}-${y}`;
+};
 
 export const time = (d: Date) =>
-  new Intl.DateTimeFormat("en-GB", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }).format(d);
+  `${day(new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d))} ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, timeStyle: "short" }).format(d)}`;
 
 export const TOOL_STATUS: Record<string, { label: string; tone: Tone }> = {
   available: { label: "នៅក្នុងឃ្លាំង", tone: "ok" },

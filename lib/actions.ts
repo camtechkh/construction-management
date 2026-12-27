@@ -18,9 +18,11 @@ import {
   parseNumber,
   type Action,
 } from "./changes";
+import { assertOpen } from "./closing";
 import { query, tx } from "./db";
 import { guard, UserError, type ActionState } from "./errors";
 import { fieldsFor, fieldsForNew, isEntity, type Entity, type Values } from "./fields";
+import { day, today } from "./format";
 import { hashPassword, verifyPassword } from "./password.mjs";
 
 const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
@@ -193,6 +195,7 @@ export async function saveSlip(type: "in" | "out", _: ActionState, form: FormDat
     lines.sort((a, b) => a.id - b.id); // same lock order for every slip, so two slips cannot deadlock
 
     await tx(async (c) => {
+      await assertOpen(c, String(head.date));
       for (const line of lines) {
         const m = (await c.query("SELECT code, name, unit, qty FROM materials WHERE id = $1 FOR UPDATE", [line.id])).rows[0];
         if (!m) throw new UserError("រកមិនឃើញសម្ភារៈ");
@@ -221,13 +224,14 @@ export async function countStock(id: number, _: ActionState, form: FormData): Pr
     if (!raw) throw new UserError("សូមបំពេញចំនួនដែលរាប់បាន");
     const counted = parseNumber(raw, "ចំនួនដែលរាប់បាន");
     await tx(async (c) => {
+      await assertOpen(c, today());
       const row = await lockRecord(c, "material", id);
       const delta = Math.round((counted - row.qty) * 1000) / 1000;
       if (delta === 0) throw new UserError("ចំនួនដែលរាប់បាន ស្មើនឹងចំនួនក្នុងប្រព័ន្ធ មិនចាំបាច់កែទេ");
       await c.query(
         `INSERT INTO movements (slip_id, material_id, type, delta, date, note, created_by)
-         VALUES (gen_random_uuid(), $1, 'adjust', $2, (now() AT TIME ZONE 'Asia/Phnom_Penh')::date, $3, $4)`,
-        [id, delta, text(form, "note") || null, admin.id],
+         VALUES (gen_random_uuid(), $1, 'adjust', $2, $3, $4, $5)`,
+        [id, delta, today(), text(form, "note") || null, admin.id],
       );
       await addStock(c, id, delta);
       await audit(c, admin, "រាប់ស្តុក", "material", id, await describe(c, "material", row), {
@@ -346,6 +350,7 @@ export async function submitChange(
         });
         return;
       }
+      if (entity === "movement") await assertOpen(c, row.date, String(changes.date ?? row.date));
       const reason = text(form, "reason");
       if (!reason) throw new UserError("សូមសរសេរមូលហេតុ ដើម្បីឱ្យអ្នកគ្រប់គ្រងពិនិត្យ");
       if (reason.length > 1000) throw new UserError("មូលហេតុវែងពេក");
@@ -399,4 +404,88 @@ export async function cancelRequest(id: number, _: ActionState): Promise<ActionS
     if (!rows.length) throw new UserError("សំណើនេះមិនអាចបោះបង់បានទេ");
   });
   return done(state, "/requests?saved=1");
+}
+
+// ---------- Closing the books and business details (admin) ----------
+
+export async function closeBooks(from: string, to: string, back: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const state = await guard(async () => {
+    parseDate(from, "ថ្ងៃចាប់ផ្ដើម", true);
+    parseDate(to, "ថ្ងៃបញ្ចប់", true);
+    if (from > to) throw new UserError("ថ្ងៃចាប់ផ្ដើម មិនអាចក្រោយថ្ងៃបញ្ចប់បានទេ");
+    await tx(async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(727275)");
+      const { rows } = await c.query(
+        `SELECT count(*) AS n FROM change_requests r JOIN movements v ON v.id = r.entity_id
+         WHERE r.entity = 'movement' AND r.status = 'pending' AND v.date <= $1`,
+        [to],
+      );
+      if (rows[0].n) throw new UserError(`មានសំណើសុំកែស្តុក ${rows[0].n} កំពុងរង់ចាំ។ សូមអនុម័ត ឬបដិសេធជាមុនសិន`);
+      const closing = await c.query("INSERT INTO closings (from_date, to_date, note, closed_by) VALUES ($1,$2,$3,$4) RETURNING id", [
+        from,
+        to,
+        text(form, "note") || null,
+        admin.id,
+      ]);
+      await audit(c, admin, "បិទបញ្ជី", "closing", closing.rows[0].id, `${day(from)} ដល់ ${day(to)}`);
+    });
+  });
+  return done(state, `/closing?${new URLSearchParams([...new URLSearchParams(back), ["saved", "1"]])}`);
+}
+
+/** Only the latest closing can be undone, so the closed dates never have a hole in them. */
+export async function reopenBooks(id: number, _: ActionState): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const state = await guard(() =>
+    tx(async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(727275)");
+      const { rows } = await c.query(
+        "DELETE FROM closings WHERE id = $1 AND id = (SELECT id FROM closings ORDER BY to_date DESC, id DESC LIMIT 1) RETURNING from_date, to_date",
+        [id],
+      );
+      if (!rows[0]) throw new UserError("អាចបើកវិញបានតែបញ្ជីដែលបិទចុងក្រោយប៉ុណ្ណោះ");
+      await audit(c, admin, "បើកបញ្ជីវិញ", "closing", id, `${day(rows[0].from_date)} ដល់ ${day(rows[0].to_date)}`);
+    }),
+  );
+  return done(state, "/closing?saved=1");
+}
+
+export async function saveBusiness(_: ActionState, form: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const state = await guard(async () => {
+    const name = text(form, "business_name");
+    if (!name || name.length > 120) throw new UserError("សូមបំពេញឈ្មោះអាជីវកម្ម (មិនលើស 120 តួ)");
+    await tx(async (c) => {
+      await c.query("UPDATE settings SET business_name = $1, address = $2, phone = $3", [
+        name,
+        text(form, "address").slice(0, 300) || null,
+        text(form, "phone").slice(0, 100) || null,
+      ]);
+      await audit(c, admin, "កែព័ត៌មានអាជីវកម្ម", "settings", null, name);
+    });
+  });
+  return done(state, "/business?saved=1");
+}
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** The browser has already shrunk the picture and turned it into a PNG; anything else is refused. */
+export async function saveLogo(form: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const state = await guard(async () => {
+    const file = form.get("logo");
+    let logo: Buffer | null = null;
+    if (file instanceof File) {
+      if (file.size > 900_000) throw new UserError("រូបភាពធំពេក");
+      logo = Buffer.from(await file.arrayBuffer());
+      if (!logo.subarray(0, 8).equals(PNG)) throw new UserError("ឯកសារនេះមិនមែនជារូបភាពទេ");
+    }
+    await tx(async (c) => {
+      await c.query("UPDATE settings SET logo = $1, logo_version = logo_version + 1", [logo]);
+      await audit(c, admin, logo ? "ប្ដូរ Logo" : "លុប Logo", "settings", null, "Logo");
+    });
+  });
+  if (!state.error) revalidatePath("/", "layout");
+  return state;
 }

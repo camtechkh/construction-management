@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "./link";
 import type { Row } from "@/lib/db";
 import { CONDITION, day } from "@/lib/format";
 import { Badge, Table } from "./ui";

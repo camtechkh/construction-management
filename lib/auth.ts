@@ -8,7 +8,7 @@ import { query } from "./db";
 const COOKIE = "session";
 const DAYS = 30;
 
-export type User = { id: number; username: string; name: string; role: "admin" | "staff" };
+export type User = { id: number; username: string; name: string; role: "admin" | "staff"; pending: number };
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -36,7 +36,9 @@ export const getUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token || !process.env.DATABASE_URL) return null;
   const [user] = await query<User>(
-    `SELECT u.id, u.username, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.username, u.name, u.role,
+       (SELECT count(*) FROM change_requests r WHERE r.status = 'pending' AND (u.role = 'admin' OR r.requested_by = u.id)) AS pending
+     FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active`,
     [hash(token)],
   );

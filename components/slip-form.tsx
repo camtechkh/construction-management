@@ -48,8 +48,8 @@ export function SlipForm({
                 />
                 <input type="hidden" name="material_id" value={material?.id ?? ""} />
               </div>
-              <div className="flex gap-2">
-                <label className="text-sm text-soft sm:w-36">
+              <div className="col-span-2 flex items-end gap-2">
+                <label className="min-w-0 flex-1 text-sm text-soft sm:w-36">
                   ចំនួន{material && ` (${material.unit})`}
                   <input
                     name="qty"
@@ -63,7 +63,7 @@ export function SlipForm({
                   />
                 </label>
                 {type === "in" && (
-                  <label className="text-sm text-soft sm:w-36">
+                  <label className="min-w-0 flex-1 text-sm text-soft sm:w-36">
                     តម្លៃឯកតា ($)
                     <input
                       name="unit_price"

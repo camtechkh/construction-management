@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "@/components/i18n";
 import { startTransition, useActionState, type ReactNode } from "react";
 import type { ActionState } from "@/lib/errors";
 
@@ -13,6 +14,7 @@ type Props = {
 };
 
 export function ActionForm({ action, children, submit, submitClass = "btn btn-main", className }: Props) {
+  const t = useT();
   const [state, dispatch, pending] = useActionState(action, {});
   return (
     <form
@@ -32,7 +34,7 @@ export function ActionForm({ action, children, submit, submitClass = "btn btn-ma
             {state.error}
           </p>
         )}
-        {submit && <button className={submitClass}>{pending ? "កំពុងរក្សាទុក…" : submit}</button>}
+        {submit && <button className={submitClass}>{pending ? t("កំពុងរក្សាទុក…") : submit}</button>}
       </fieldset>
     </form>
   );

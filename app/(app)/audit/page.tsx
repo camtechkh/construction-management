@@ -1,46 +1,43 @@
-import type { Metadata } from "next";
-import { ChangeList } from "@/components/change-list";
-import { ExportLink, PageHeader, PAGE_SIZE, Pager, Table } from "@/components/ui";
+import { Activity } from "lucide-react";
+import { ActivityTable } from "@/components/activity-table";
+import { FilterBar } from "@/components/filter-bar";
+import { ExportBar, PageHeader, PAGE_SIZE, Pager } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { query } from "@/lib/db";
-import { time } from "@/lib/format";
+import { ENTITY_NAMES } from "@/lib/fields";
+import { num } from "@/lib/format";
+import { getT, pageTitle } from "@/lib/i18n";
+import { listActivity } from "@/lib/lists";
 import { readSearch, type Search } from "@/lib/params";
 
-export const metadata: Metadata = { title: "កំណត់ហេតុសកម្មភាព" };
+export const generateMetadata = pageTitle("តាមដានសកម្មភាព");
 
 export default async function Audit({ searchParams }: { searchParams: Search }) {
-  await requireAdmin();
-  const { page } = await readSearch(searchParams, []);
-  const [rows, projects] = await Promise.all([
-    query(
-      `SELECT a.*, u.name, count(*) OVER () AS total FROM audit_log a JOIN users u ON u.id = a.user_id
-       ORDER BY a.id DESC LIMIT ${PAGE_SIZE} OFFSET $1`,
-      [(page - 1) * PAGE_SIZE],
-    ),
-    query("SELECT id, name FROM projects"),
+  const [t] = await Promise.all([getT(), requireAdmin()]);
+  const { params, page } = await readSearch(searchParams, ["q", "user", "type", "from", "to"]);
+  const [rows, users] = await Promise.all([
+    listActivity(params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+    query("SELECT id, name FROM users ORDER BY role DESC, name"),
   ]);
+  const total = rows[0]?.total ?? 0;
   return (
     <>
-      <PageHeader title="កំណត់ហេតុសកម្មភាព" sub="រាល់ការបង្កើត ការកែ ការលុប និងការអនុម័ត។">
-        <ExportLink kind="audit" />
+      <PageHeader icon={Activity} title={t("តាមដានសកម្មភាព")} sub={t("អ្វីៗដែល Staff និង Admin បានធ្វើក្នុងប្រព័ន្ធ៖ {0} កំណត់ត្រា", num(total))}>
+        <ExportBar kind="audit" params={params} />
       </PageHeader>
-      <Table empty={!rows.length && "មិនទាន់មានសកម្មភាពទេ។"}>
-        <thead><tr><th>ពេលវេលា</th><th>សកម្មភាព</th></tr></thead>
-        <tbody>
-          {rows.map((a) => (
-            <tr key={a.id}>
-              <td className="text-sm whitespace-nowrap">{time(a.at)}<span className="block text-soft">{a.name}</span></td>
-              <td>
-                <span className="font-medium">{a.action}៖</span> {a.label}
-                <ChangeList before={a.detail.before} changes={a.detail.changes} projects={projects} />
-                {a.detail.reason && <p className="text-sm text-soft">មូលហេតុ៖ {a.detail.reason}</p>}
-                {a.detail.note && <p className="text-sm text-soft">{a.detail.note}</p>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      <Pager path="/audit" params={{}} page={page} total={rows[0]?.total ?? 0} />
+      <FilterBar
+        path="/audit"
+        params={params}
+        filters={[
+          { type: "text", name: "q", label: t("ឈ្មោះ ឬលេខកូដ") },
+          { type: "select", name: "user", label: t("អ្នកប្រើ"), options: users.map((u) => [String(u.id), u.name]) },
+          { type: "select", name: "type", label: t("ប្រភេទ"), options: Object.entries(ENTITY_NAMES).map(([k, v]) => [k, t(v)]) },
+          { type: "date", name: "from", label: t("ពីថ្ងៃ") },
+          { type: "date", name: "to", label: t("ដល់ថ្ងៃ") },
+        ]}
+      />
+      <ActivityTable rows={rows} />
+      <Pager path="/audit" params={params} page={page} total={total} />
     </>
   );
 }

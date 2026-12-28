@@ -23,10 +23,13 @@ export function parseFields(fields: Field[], form: FormData): Values {
   for (const f of fields) {
     const raw = String(form.get(f.key) ?? "").trim();
     if (!raw) {
-      if (f.required) throw new UserError(`សូមបំពេញ «${f.label}»`);
+      if (f.required) throw new UserError("សូមបំពេញ «{0}»", f.label);
       out[f.key] = null;
     } else if (f.type === "number") {
       out[f.key] = parseNumber(raw, f.label, f.positive);
+    } else if (f.type === "photo") {
+      if (!/^\d{1,9}$/.test(raw)) throw new UserError("រូបភាពមិនត្រឹមត្រូវ");
+      out[f.key] = Number(raw);
     } else if (f.type === "project") {
       const id = Number(raw);
       if (!Number.isInteger(id)) throw new UserError("ការដ្ឋានមិនត្រឹមត្រូវ");
@@ -34,7 +37,7 @@ export function parseFields(fields: Field[], form: FormData): Values {
     } else if (f.type === "date") {
       out[f.key] = parseDate(raw, f.label, f.key !== "due_date");
     } else {
-      if (raw.length > 1000) throw new UserError(`«${f.label}» វែងពេក`);
+      if (raw.length > 1000) throw new UserError("«{0}» វែងពេក", f.label);
       out[f.key] = raw;
     }
   }
@@ -43,23 +46,23 @@ export function parseFields(fields: Field[], form: FormData): Values {
 
 export function parseNumber(raw: string, label: string, positive = false): number {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0 || n > 1e9) throw new UserError(`«${label}» មិនត្រឹមត្រូវ`);
+  if (!Number.isFinite(n) || n < 0 || n > 1e9) throw new UserError("«{0}» មិនត្រឹមត្រូវ", label);
   const rounded = Math.round(n * 1000) / 1000;
-  if (positive && rounded === 0) throw new UserError(`«${label}» ត្រូវតែធំជាង 0`);
+  if (positive && rounded === 0) throw new UserError("«{0}» ត្រូវតែធំជាង 0", label);
   return rounded;
 }
 
 export function parseDate(raw: string, label: string, notFuture: boolean): string {
   const d = new Date(`${raw}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(+d) || d.toISOString().slice(0, 10) !== raw)
-    throw new UserError(`«${label}» មិនត្រឹមត្រូវ`);
-  if (notFuture && raw > today()) throw new UserError(`«${label}» មិនអាចជាថ្ងៃអនាគតបានទេ`);
+    throw new UserError("«{0}» មិនត្រឹមត្រូវ", label);
+  if (notFuture && raw > today()) throw new UserError("«{0}» មិនអាចជាថ្ងៃអនាគតបានទេ", label);
   return raw;
 }
 
 export async function audit(
   c: PoolClient,
-  user: User,
+  user: Pick<User, "id">,
   action: string,
   entity: string,
   entityId: number | null,
@@ -87,8 +90,7 @@ export async function lockRecord(c: PoolClient, entity: Entity, id: number): Pro
 export async function describe(c: PoolClient, entity: Entity, row: Row): Promise<string> {
   if (entity === "movement") {
     const m = (await c.query("SELECT code, name, unit FROM materials WHERE id = $1", [row.material_id])).rows[0];
-    const verb = row.type === "in" ? "ទទួលចូល" : row.type === "out" ? "បើកចេញ" : "កែតាមការរាប់";
-    return `${verb} ${m.code} ${m.name} ${num(row.qty)} ${m.unit} (${day(row.date)})`;
+    return `${m.code} ${m.name} ${row.delta > 0 ? "+" : ""}${num(row.delta)} ${m.unit} (${day(row.date)})`;
   }
   if (entity === "loan") {
     const t = (await c.query("SELECT code, name FROM tools WHERE id = $1", [row.tool_id])).rows[0];

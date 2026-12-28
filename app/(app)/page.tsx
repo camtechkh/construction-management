@@ -1,20 +1,42 @@
+import {
+  CircleDollarSign,
+  ClipboardCheck,
+  Clock,
+  DatabaseZap,
+  Drill,
+  Package,
+  PackageMinus,
+  PackagePlus,
+  TriangleAlert,
+  Truck,
+  Undo2,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+import { ActivityTable } from "@/components/activity-table";
 import Link from "@/components/link";
 import { Badge, PageHeader, Table } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { day, MOVEMENT_TYPE, num, today } from "@/lib/format";
+import { getT } from "@/lib/i18n";
+import { listActivity } from "@/lib/lists";
 
 export default async function Home() {
+  const t = await getT();
   const user = await requireUser();
   const now = today();
-  const [[c], low, late, recent] = await Promise.all([
+  const admin = user.role === "admin";
+  const [[c], low, late, recent, activity] = await Promise.all([
     query(
       `SELECT (SELECT count(*) FROM materials WHERE NOT archived) AS materials,
               (SELECT count(*) FROM materials WHERE NOT archived AND qty <= min_qty) AS low,
               (SELECT count(*) FROM tools WHERE NOT archived) AS tools,
               (SELECT count(*) FROM tools WHERE NOT archived AND status = 'out') AS out,
               (SELECT count(*) FROM tools WHERE NOT archived AND status = 'repair') AS repair,
-              (SELECT count(*) FROM loans WHERE returned_date IS NULL AND NOT voided AND due_date < $1) AS late`,
+              (SELECT count(*) FROM loans WHERE returned_date IS NULL AND NOT voided AND due_date < $1) AS late,
+              (SELECT sum(qty * cost_price) FROM materials WHERE NOT archived) AS value,
+              EXISTS (SELECT 1 FROM users WHERE sample) AS sample`,
       [now],
     ),
     query(
@@ -28,39 +50,56 @@ export default async function Home() {
     query(
       `SELECT v.id, v.type, v.delta, v.date, m.id AS material_id, m.name, m.unit, p.name AS project FROM movements v
        JOIN materials m ON m.id = v.material_id LEFT JOIN projects p ON p.id = v.project_id
-       WHERE NOT v.voided ORDER BY v.id DESC LIMIT 8`,
+       WHERE NOT v.voided ORDER BY v.date DESC, v.id DESC LIMIT 8`,
     ),
+    admin ? listActivity({}, 8, 0) : [],
   ]);
-  const stats: [string, number, string, string][] = [
-    ["សម្ភារៈទាំងអស់", c.materials, "/materials", ""],
-    ["សម្ភារៈជិតអស់", c.low, "/materials?low=1", c.low ? "text-bad" : ""],
-    ["គ្រឿងម៉ូទ័រទាំងអស់", c.tools, "/tools", ""],
-    ["កំពុងប្រើក្រៅឃ្លាំង", c.out, "/loans", ""],
-    ["ហួសថ្ងៃប្រគល់", c.late, "/loans?show=late", c.late ? "text-bad" : ""],
-    ["កំពុងជួសជុល", c.repair, "/tools?status=repair", ""],
+  const stats: [LucideIcon, string, string, string, string][] = [
+    [Package, t("សម្ភារៈទាំងអស់"), num(c.materials), "/materials", "text-frame bg-frame/10"],
+    [TriangleAlert, t("សម្ភារៈជិតអស់"), num(c.low), "/materials?low=1", "text-bad bg-bad/10"],
+    [CircleDollarSign, t("តម្លៃស្តុក (តាមតម្លៃទិញ)"), `$${num(c.value ?? 0, 0)}`, "/materials", "text-ok bg-ok/10"],
+    [Drill, t("គ្រឿងម៉ូទ័រទាំងអស់"), num(c.tools), "/tools", "text-frame bg-frame/10"],
+    [Truck, t("កំពុងប្រើក្រៅឃ្លាំង"), num(c.out), "/loans", "text-info bg-info/10"],
+    [Clock, t("ហួសថ្ងៃប្រគល់"), num(c.late), "/loans?show=late", "text-bad bg-bad/10"],
+    [Wrench, t("កំពុងជួសជុល"), num(c.repair), "/tools?status=repair", "text-warn bg-warn/10"],
+    [ClipboardCheck, t("សំណើរង់ចាំ"), num(user.pending), "/requests", "text-accent bg-accent/10"],
+  ];
+  const actions: [LucideIcon, string, string][] = [
+    [PackagePlus, t("ទទួលសម្ភារៈចូល"), "/stock/in"],
+    [PackageMinus, t("បើកសម្ភារៈចេញ"), "/stock/out"],
+    [Truck, t("បើកគ្រឿងម៉ូទ័រចេញ"), "/checkout"],
+    [Undo2, t("ទទួលគ្រឿងម៉ូទ័រវិញ"), "/loans"],
   ];
   return (
     <>
-      <PageHeader title={`សួស្ដី ${user.name}`} sub={`ថ្ងៃទី ${day(now)}`} />
+      <PageHeader title={t("សួស្ដី {0}", user.name)} sub={t("ថ្ងៃទី {0}", day(now))} />
+      {admin && (c.sample || (!c.materials && !c.tools)) && (
+        <p className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/8 px-4 py-3">
+          {c.sample ? t("ប្រព័ន្ធកំពុងមានទិន្នន័យគំរូ។ សូមលុបវា មុនចាប់ផ្ដើមប្រើពិតប្រាកដ។") : t("ប្រព័ន្ធនៅទទេ។ អាចបញ្ចូលទិន្នន័យគំរូ ដើម្បីមើលឧទាហរណ៍។")}
+          <Link className="btn" href="/settings#sample"><DatabaseZap aria-hidden /> {t("ទិន្នន័យគំរូ")}</Link>
+        </p>
+      )}
       <div className="mb-5 grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <Link className="btn btn-main text-center whitespace-normal" href="/stock/in">ទទួលសម្ភារៈចូល</Link>
-        <Link className="btn btn-main text-center whitespace-normal" href="/stock/out">បើកសម្ភារៈចេញ</Link>
-        <Link className="btn btn-main text-center whitespace-normal" href="/checkout">បើកគ្រឿងម៉ូទ័រចេញ</Link>
-        <Link className="btn btn-main text-center whitespace-normal" href="/loans">ទទួលគ្រឿងម៉ូទ័រវិញ</Link>
+        {actions.map(([Icon, label, href]) => (
+          <Link key={href} className="btn btn-main flex-col py-3 text-center whitespace-normal sm:flex-row" href={href}><Icon aria-hidden /> {label}</Link>
+        ))}
       </div>
-      <div className="mb-6 grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-line gap-px sm:grid-cols-3 lg:grid-cols-6">
-        {stats.map(([label, n, href, tone]) => (
-          <Link key={label} href={href} className="bg-white p-4 hover:bg-paper">
-            <span className={`block text-3xl leading-10 font-semibold tabular-nums ${tone}`}>{num(n)}</span>
-            <span className="text-sm text-soft">{label}</span>
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {stats.map(([Icon, label, n, href, tone]) => (
+          <Link key={label} href={href} className="flex items-center gap-3 rounded-lg border border-line bg-white p-3 hover:border-soft sm:p-4">
+            <span className={`hidden size-12 shrink-0 place-items-center rounded-lg sm:grid ${tone}`}><Icon aria-hidden className="size-6" /></span>
+            <span className="min-w-0">
+              <span className="block text-2xl leading-9 font-semibold tabular-nums">{n}</span>
+              <span className="block text-sm leading-6 text-soft">{label}</span>
+            </span>
           </Link>
         ))}
       </div>
       <div className="grid gap-6 xl:grid-cols-2">
         <section className="min-w-0">
-          <h2 className="mb-2">សម្ភារៈជិតអស់</h2>
-          <Table empty={!low.length && "គ្មានសម្ភារៈជិតអស់ទេ។"}>
-            <thead><tr><th>សម្ភារៈ</th><th className="n">នៅសល់</th><th className="n">អប្បបរមា</th></tr></thead>
+          <h2 className="mb-2">{t("សម្ភារៈជិតអស់")}</h2>
+          <Table empty={!low.length && t("គ្មានសម្ភារៈជិតអស់ទេ។")}>
+            <thead><tr><th>{t("សម្ភារៈ")}</th><th className="n">{t("នៅសល់")}</th><th className="n">{t("អប្បបរមា")}</th></tr></thead>
             <tbody>
               {low.map((m) => (
                 <tr key={m.id}>
@@ -73,9 +112,9 @@ export default async function Home() {
           </Table>
         </section>
         <section className="min-w-0">
-          <h2 className="mb-2">គ្រឿងម៉ូទ័រហួសថ្ងៃប្រគល់</h2>
-          <Table empty={!late.length && "គ្មានគ្រឿងម៉ូទ័រហួសថ្ងៃប្រគល់ទេ។"}>
-            <thead><tr><th>គ្រឿងម៉ូទ័រ</th><th>អ្នកយកប្រើ</th><th className="n">ត្រូវប្រគល់</th></tr></thead>
+          <h2 className="mb-2">{t("គ្រឿងម៉ូទ័រហួសថ្ងៃប្រគល់")}</h2>
+          <Table empty={!late.length && t("គ្មានគ្រឿងម៉ូទ័រហួសថ្ងៃប្រគល់ទេ។")}>
+            <thead><tr><th>{t("គ្រឿងម៉ូទ័រ")}</th><th>{t("អ្នកយកប្រើ")}</th><th className="n">{t("ត្រូវប្រគល់")}</th></tr></thead>
             <tbody>
               {late.map((l) => (
                 <tr key={l.id}>
@@ -88,13 +127,13 @@ export default async function Home() {
           </Table>
         </section>
         <section className="min-w-0 xl:col-span-2">
-          <h2 className="mb-2">ចេញចូលចុងក្រោយ</h2>
-          <Table empty={!recent.length && "មិនទាន់មានការចេញចូលទេ។ ចាប់ផ្ដើមដោយបន្ថែមសម្ភារៈ រួចកត់ត្រាការទទួលចូល។"}>
+          <h2 className="mb-2">{t("ចេញចូលចុងក្រោយ")}</h2>
+          <Table empty={!recent.length && t("មិនទាន់មានការចេញចូលទេ។ ចាប់ផ្ដើមដោយបន្ថែមសម្ភារៈ រួចកត់ត្រាការទទួលចូល។")}>
             <tbody>
               {recent.map((v) => (
                 <tr key={v.id}>
                   <td className="whitespace-nowrap">
-                    {day(v.date)} <span className="block sm:ml-3 sm:inline"><Badge tone={MOVEMENT_TYPE[v.type].tone}>{MOVEMENT_TYPE[v.type].label}</Badge></span>
+                    {day(v.date)} <span className="block sm:ml-3 sm:inline"><Badge tone={MOVEMENT_TYPE[v.type].tone}>{t(MOVEMENT_TYPE[v.type].label)}</Badge></span>
                   </td>
                   <td><Link className="link" href={`/materials/${v.material_id}`}>{v.name}</Link></td>
                   <td className="hidden sm:table-cell">{v.project}</td>
@@ -104,6 +143,15 @@ export default async function Home() {
             </tbody>
           </Table>
         </section>
+        {admin && (
+          <section className="min-w-0 xl:col-span-2">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h2>{t("សកម្មភាពចុងក្រោយ")}</h2>
+              <Link className="link" href="/audit">{t("មើលទាំងអស់")}</Link>
+            </div>
+            <ActivityTable rows={activity} />
+          </section>
+        )}
       </div>
     </>
   );

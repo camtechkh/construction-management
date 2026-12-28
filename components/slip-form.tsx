@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "@/components/i18n";
 import { useState, type ReactNode } from "react";
 import { saveSlip } from "@/lib/actions";
 import { ActionForm } from "./action-form";
@@ -19,6 +20,7 @@ export function SlipForm({
   initial?: number;
   children: ReactNode;
 }) {
+  const t = useT();
   const [lines, setLines] = useState<Line[]>([{ key: 0, material: materials.find((m) => m.id === initial) ?? null }]);
   // One id per slip: if the same slip is ever sent twice, the database refuses the copy.
   const [slipId] = useState(() => crypto.randomUUID());
@@ -31,26 +33,26 @@ export function SlipForm({
         form.set("slip_id", slipId);
         return saveSlip(type, state, form);
       }}
-      submit={type === "in" ? "រក្សាទុកការទទួលចូល" : "រក្សាទុកការបើកចេញ"}
+      submit={type === "in" ? t("រក្សាទុកការទទួលចូល") : t("រក្សាទុកការបើកចេញ")}
     >
       <section className="card">
-        <h2 className="mb-3">សម្ភារៈ</h2>
+        <h2 className="mb-3">{t("សម្ភារៈ")}</h2>
         <ul className="space-y-4">
           {lines.map(({ key, material }) => (
             <li key={key} className="grid grid-cols-[1fr_auto] gap-2 border-b border-line pb-4 items-end sm:flex">
               <div className="col-span-2 min-w-0 sm:flex-1">
                 <Picker
-                  label="សម្ភារៈ"
+                  label={t("សម្ភារៈ")}
                   options={materials.filter((m) => m.id === material?.id || !lines.some((l) => l.material?.id === m.id))}
                   value={material}
                   onChange={(o) => set(key, o as MaterialOption)}
-                  placeholder="វាយឈ្មោះ ឬលេខកូដ"
+                  placeholder={t("វាយឈ្មោះ ឬលេខកូដ")}
                 />
                 <input type="hidden" name="material_id" value={material?.id ?? ""} />
               </div>
               <div className="col-span-2 flex items-end gap-2">
                 <label className="min-w-0 flex-1 text-sm text-soft sm:w-36">
-                  ចំនួន{material && ` (${material.unit})`}
+                  {t("ចំនួន")}{material && ` (${material.unit})`}
                   <input
                     name="qty"
                     type="number"
@@ -64,7 +66,7 @@ export function SlipForm({
                 </label>
                 {type === "in" && (
                   <label className="min-w-0 flex-1 text-sm text-soft sm:w-36">
-                    តម្លៃឯកតា ($)
+                    {t("តម្លៃឯកតា ($)")}
                     <input
                       name="unit_price"
                       type="number"
@@ -79,11 +81,11 @@ export function SlipForm({
               <button
                 type="button"
                 className="btn"
-                aria-label="ដកជួរនេះចេញ"
+                aria-label={t("ដកជួរនេះចេញ")}
                 disabled={lines.length === 1}
                 onClick={() => setLines((ls) => ls.filter((l) => l.key !== key))}
               >
-                ដកចេញ
+                {t("ដកចេញ")}
               </button>
             </li>
           ))}
@@ -93,11 +95,11 @@ export function SlipForm({
           className="btn mt-4"
           onClick={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((l) => l.key)) + 1, material: null }])}
         >
-          បន្ថែមសម្ភារៈមួយជួរទៀត
+          {t("បន្ថែមសម្ភារៈមួយជួរទៀត")}
         </button>
       </section>
       <section className="card">
-        <h2 className="mb-3">ព័ត៌មានប័ណ្ណ</h2>
+        <h2 className="mb-3">{t("ព័ត៌មានប័ណ្ណ")}</h2>
         {children}
       </section>
     </ActionForm>

@@ -1,15 +1,26 @@
-import Link from "./link";
+import { getT } from "@/lib/i18n";
+import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Image as ImageIcon, Printer, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import Link from "./link";
 import type { Tone } from "@/lib/format";
 
-export function PageHeader({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children?: ReactNode }) {
+type HeaderProps = { title: ReactNode; sub?: ReactNode; icon?: LucideIcon; children?: ReactNode };
+
+export function PageHeader({ title, sub, icon: Icon, children }: HeaderProps) {
   return (
     <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="break-words">{title}</h1>
-        {sub && <p className="text-soft">{sub}</p>}
+      <div className="flex min-w-0 items-start gap-3">
+        {Icon && (
+          <span className="mt-0.5 grid size-11 shrink-0 place-items-center rounded-lg bg-frame text-white">
+            <Icon aria-hidden className="size-6" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <h1 className="break-words">{title}</h1>
+          {sub && <p className="text-soft">{sub}</p>}
+        </div>
       </div>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      {children && <div className="flex max-w-full min-w-0 flex-wrap gap-2">{children}</div>}
     </header>
   );
 }
@@ -48,31 +59,33 @@ export function Details({ items }: { items: [string, ReactNode][] }) {
   );
 }
 
-export function ExportLink({ kind, params = {} }: { kind: string; params?: Record<string, string> }) {
-  return <Link className="btn" href={`/print/${kind}?${new URLSearchParams(params)}`}>ទាញចេញ / បោះពុម្ព</Link>;
+/** Picture, PDF, Excel and print of a list, with the filters now in use. */
+export async function ExportBar({ kind, params = {} }: { kind: string; params?: Record<string, string> }) {
+  const t = await getT();
+  const paper = (go: string) => `/print/${kind}?${new URLSearchParams({ ...params, ...(go && { go }) })}`;
+  const item = "flex min-h-11 items-center gap-1.5 px-3 font-medium whitespace-nowrap hover:bg-paper";
+  return (
+    <div role="group" aria-label={t("ទាញចេញ")} className="flex max-w-full divide-x divide-line overflow-x-auto rounded-md border border-line bg-white">
+      <Link className={item} href={paper("image")}><ImageIcon aria-hidden className="size-5 text-info" /> {t("រូបភាព")}</Link>
+      <a className={item} href={`/export/${kind}?${new URLSearchParams(params)}`}><FileSpreadsheet aria-hidden className="size-5 text-ok" /> Excel</a>
+      <Link className={item} href={paper("pdf")}><FileText aria-hidden className="size-5 text-bad" /> PDF</Link>
+      <Link className={item} href={paper("")} title={t("បោះពុម្ព")} aria-label={t("បោះពុម្ព")}><Printer aria-hidden className="size-5" /></Link>
+    </div>
+  );
 }
 
 export const PAGE_SIZE = 50;
 
-export function Pager({ path, params, page, total }: { path: string; params: Record<string, string>; page: number; total: number }) {
+export async function Pager({ path, params, page, total }: { path: string; params: Record<string, string>; page: number; total: number }) {
+  const t = await getT();
   const last = Math.max(1, Math.ceil(total / PAGE_SIZE));
   if (last === 1) return null;
   const href = (p: number) => `${path}?${new URLSearchParams({ ...params, page: String(p) })}`;
   return (
-    <nav className="mt-4 flex items-center justify-between gap-3" aria-label="ទំព័រ">
-      {page > 1 ? <Link className="btn" href={href(page - 1)}>ទំព័រមុន</Link> : <span />}
-      <span className="text-soft">ទំព័រ {page} / {last}</span>
-      {page < last ? <Link className="btn" href={href(page + 1)}>ទំព័របន្ទាប់</Link> : <span />}
+    <nav className="mt-4 flex items-center justify-between gap-3" aria-label={t("ទំព័រ")}>
+      {page > 1 ? <Link className="btn" href={href(page - 1)}><ChevronLeft aria-hidden /> {t("ទំព័រមុន")}</Link> : <span />}
+      <span className="text-soft">{t("ទំព័រ")}{" "}{page} / {last}</span>
+      {page < last ? <Link className="btn" href={href(page + 1)}>{t("ទំព័របន្ទាប់")} <ChevronRight aria-hidden /></Link> : <span />}
     </nav>
-  );
-}
-
-/** Search bar for list pages: a plain GET form, so a filtered list can be bookmarked. */
-export function Filters({ children }: { children: ReactNode }) {
-  return (
-    <form className="mb-4 flex flex-wrap items-end gap-2">
-      {children}
-      <button className="btn">ស្វែងរក</button>
-    </form>
   );
 }

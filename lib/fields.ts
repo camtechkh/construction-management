@@ -7,11 +7,11 @@ export type Values = Record<string, Value>;
 export type Field = {
   key: string;
   label: string;
-  type: "text" | "number" | "date" | "textarea" | "project";
+  type: "text" | "number" | "date" | "textarea" | "project" | "photo";
   required?: boolean;
   positive?: boolean;
   hint?: string;
-  suggest?: "material_categories" | "tool_categories" | "units";
+  suggest?: "material_categories" | "tool_categories" | "units" | "brands" | "suppliers";
 };
 
 export const ENTITY_LABEL: Record<Entity, string> = {
@@ -22,19 +22,37 @@ export const ENTITY_LABEL: Record<Entity, string> = {
   project: "ការដ្ឋាន",
 };
 
+/** Everything that can appear in the activity log. */
+export const ENTITY_NAMES: Record<string, string> = {
+  ...ENTITY_LABEL,
+  closing: "បិទបញ្ជី",
+  user: "អ្នកប្រើ",
+  settings: "ការកំណត់",
+};
+
 export const isEntity = (v: string): v is Entity => v in ENTITY_LABEL;
 
 const note: Field = { key: "note", label: "កំណត់ចំណាំ", type: "textarea" };
 
+const photo: Field = { key: "photo_id", label: "រូបភាព", type: "photo" };
+
 const FIELDS: Record<Entity, Field[]> = {
   material: [
+    photo,
     { key: "code", label: "លេខកូដ", type: "text", required: true },
     { key: "name", label: "ឈ្មោះសម្ភារៈ", type: "text", required: true },
     { key: "category", label: "ប្រភេទ", type: "text", suggest: "material_categories" },
+    { key: "brand", label: "ម៉ាក", type: "text", suggest: "brands" },
+    { key: "spec", label: "ទំហំ / លក្ខណៈបច្ចេកទេស", type: "text", hint: "ឧ. 50kg, 12mm x 11.7m" },
+    { key: "barcode", label: "បាកូដ (Barcode)", type: "text" },
     { key: "unit", label: "ឯកតា", type: "text", required: true, suggest: "units", hint: "ឧ. បាវ, គីឡូ, ដើម, ម៉ែត្រ" },
     { key: "min_qty", label: "ចំនួនអប្បបរមា", type: "number", required: true, hint: "ប្រព័ន្ធនឹងព្រមាន ពេលស្តុកនៅសល់ស្មើ ឬតិចជាងនេះ" },
+    { key: "cost_price", label: "តម្លៃទិញ ($)", type: "number" },
+    { key: "sale_price", label: "តម្លៃលក់ ($)", type: "number" },
+    { key: "supplier", label: "អ្នកផ្គត់ផ្គង់", type: "text", suggest: "suppliers" },
+    { key: "origin", label: "ប្រទេសផលិត", type: "text" },
     { key: "location", label: "ទីតាំងក្នុងឃ្លាំង", type: "text" },
-    note,
+    { key: "note", label: "ការពិពណ៌នា", type: "textarea" },
   ],
   movement: [
     { key: "date", label: "កាលបរិច្ឆេទ", type: "date", required: true },
@@ -46,6 +64,7 @@ const FIELDS: Record<Entity, Field[]> = {
     note,
   ],
   tool: [
+    photo,
     { key: "code", label: "លេខកូដសម្គាល់", type: "text", required: true },
     { key: "name", label: "ឈ្មោះគ្រឿងម៉ូទ័រ", type: "text", required: true },
     { key: "category", label: "ប្រភេទ", type: "text", suggest: "tool_categories" },

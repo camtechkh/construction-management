@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { PoolClient } from "pg";
 import { createSession, destroySession, requireAdmin, requireUser, type User } from "./auth";
@@ -22,7 +22,8 @@ import { assertOpen } from "./closing";
 import { query, tx } from "./db";
 import { guard, UserError, type ActionState } from "./errors";
 import { fieldsFor, fieldsForNew, isEntity, type Entity, type Values } from "./fields";
-import { day, today } from "./format";
+import { day, num, today } from "./format";
+import { insertSample, removeSample } from "./sample";
 import { hashPassword, verifyPassword } from "./password.mjs";
 
 const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
@@ -44,13 +45,14 @@ export async function login(_: ActionState, form: FormData): Promise<ActionState
     await query("DELETE FROM login_failures WHERE at < now() - interval '15 minutes'");
     const [{ n }] = await query("SELECT count(*) AS n FROM login_failures WHERE key = $1", [key]);
     if (n >= 8) throw new UserError("ព្យាយាមច្រើនដងពេក។ សូមរង់ចាំ 15 នាទី រួចសាកម្ដងទៀត");
-    const [user] = await query("SELECT id, password_hash FROM users WHERE lower(username) = $1 AND active", [username]);
+    const [user] = await query("SELECT id, name, password_hash FROM users WHERE lower(username) = $1 AND active", [username]);
     const ok = await verifyPassword(String(form.get("password") ?? ""), user?.password_hash ?? DUMMY_HASH);
     if (!user || !ok) {
       await query("INSERT INTO login_failures (key) VALUES ($1)", [key]);
       throw new UserError("ឈ្មោះគណនី ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ");
     }
     await createSession(user.id);
+    await tx((c) => audit(c, { id: user.id as number }, "ចូលប្រើប្រព័ន្ធ", "user", user.id, user.name));
   });
   return done(state, "/");
 }
@@ -79,7 +81,7 @@ export async function changeOwnPassword(_: ActionState, form: FormData): Promise
     });
     await createSession(user.id);
   });
-  return done(state, "/account?saved=1");
+  return done(state, "/settings?saved=1");
 }
 
 export async function createUser(_: ActionState, form: FormData): Promise<ActionState> {
@@ -109,7 +111,7 @@ export async function resetPassword(id: number, _: ActionState, form: FormData):
   const state = await guard(async () => {
     const hash = await hashPassword(newPassword(form));
     await tx(async (c) => {
-      const { rows } = await c.query("UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING name", [hash, id]);
+      const { rows } = await c.query("UPDATE users SET password_hash = $1 WHERE id = $2 AND NOT sample RETURNING name", [hash, id]);
       if (!rows[0]) throw new UserError("រកមិនឃើញអ្នកប្រើនេះ");
       await c.query("DELETE FROM sessions WHERE user_id = $1", [id]);
       await audit(c, admin, "ប្ដូរពាក្យសម្ងាត់", "user", id, rows[0].name);
@@ -123,7 +125,7 @@ export async function toggleUser(id: number, _: ActionState): Promise<ActionStat
   const state = await guard(async () => {
     if (id === admin.id) throw new UserError("អ្នកមិនអាចបិទគណនីខ្លួនឯងបានទេ");
     await tx(async (c) => {
-      const { rows } = await c.query("UPDATE users SET active = NOT active WHERE id = $1 RETURNING name, active", [id]);
+      const { rows } = await c.query("UPDATE users SET active = NOT active WHERE id = $1 AND NOT sample RETURNING name, active", [id]);
       if (!rows[0]) throw new UserError("រកមិនឃើញអ្នកប្រើនេះ");
       await c.query("DELETE FROM sessions WHERE user_id = $1", [id]);
       await audit(c, admin, rows[0].active ? "បើកគណនី" : "បិទគណនី", "user", id, rows[0].name);
@@ -153,7 +155,7 @@ const CREATE = {
 export async function createRecord(entity: keyof typeof CREATE, _: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
   const target = CREATE[entity];
-  if (!target) return { error: "ប្រភេទទិន្នន័យមិនត្រឹមត្រូវ" };
+  if (!target) return guard(async () => { throw new UserError("ប្រភេទទិន្នន័យមិនត្រឹមត្រូវ"); });
   let id = 0;
   const state = await guard(async () => {
     const fields = fieldsForNew(entity);
@@ -174,7 +176,7 @@ export async function createRecord(entity: keyof typeof CREATE, _: ActionState, 
 
 export async function saveSlip(type: "in" | "out", _: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
-  if (type !== "in" && type !== "out") return { error: "ប្រភេទប័ណ្ណមិនត្រឹមត្រូវ" };
+  if (type !== "in" && type !== "out") return guard(async () => { throw new UserError("ប្រភេទប័ណ្ណមិនត្រឹមត្រូវ"); });
   const state = await guard(async () => {
     const shared = fieldsFor("movement", { type }).filter((f) => f.key !== "qty" && f.key !== "unit_price");
     const head = parseFields(shared, form);
@@ -199,9 +201,9 @@ export async function saveSlip(type: "in" | "out", _: ActionState, form: FormDat
       for (const line of lines) {
         const m = (await c.query("SELECT code, name, unit, qty FROM materials WHERE id = $1 FOR UPDATE", [line.id])).rows[0];
         if (!m) throw new UserError("រកមិនឃើញសម្ភារៈ");
-        const qty = parseNumber(line.qty, `ចំនួន ${m.name}`, true);
+        const qty = parseNumber(line.qty, `${m.name}`, true);
         if (type === "out" && qty > m.qty)
-          throw new UserError(`${m.name} នៅសល់តែ ${m.qty} ${m.unit} មិនគ្រប់សម្រាប់បើកចេញ ${qty}`);
+          throw new UserError("{0} នៅសល់តែ {1} {2} មិនគ្រប់សម្រាប់បើកចេញ {3}", m.name, m.qty, m.unit, qty);
         const delta = type === "in" ? qty : -qty;
         const price = type === "in" && line.price ? parseNumber(line.price, "តម្លៃឯកតា") : null;
         await c.query(
@@ -210,6 +212,8 @@ export async function saveSlip(type: "in" | "out", _: ActionState, form: FormDat
           [slip, line.id, type, delta, price, head.project_id ?? null, head.person, head.ref_no, head.date, head.note, user.id],
         );
         await addStock(c, line.id, delta);
+        const label = `${m.code} ${m.name} ${delta > 0 ? "+" : ""}${num(delta)} ${m.unit} (${day(String(head.date))})`;
+        await audit(c, user, type === "in" ? "ទទួលចូល" : "បើកចេញ", "material", line.id, label, { person: head.person, ref_no: head.ref_no });
       }
     });
   });
@@ -257,13 +261,14 @@ export async function checkoutTools(_: ActionState, form: FormData): Promise<Act
         );
         if (!rowCount) {
           const t = (await c.query("SELECT code, name FROM tools WHERE id = $1", [id])).rows[0];
-          throw new UserError(`${t ? `${t.code} ${t.name}` : "គ្រឿងម៉ូទ័រ"} មិននៅក្នុងឃ្លាំង ឬមិនអាចប្រើបានទេ`);
+          throw new UserError("{0} មិននៅក្នុងឃ្លាំង ឬមិនអាចប្រើបានទេ", t ? `${t.code} ${t.name}` : "គ្រឿងម៉ូទ័រ");
         }
-        await c.query(
+        const { rows } = await c.query(
           `INSERT INTO loans (tool_id, borrower, phone, project_id, out_date, due_date, note, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
           [id, v.borrower, v.phone, v.project_id, v.out_date, v.due_date, v.note, user.id],
         );
+        await audit(c, user, "បើកគ្រឿងម៉ូទ័រចេញ", "loan", rows[0].id, await describe(c, "loan", rows[0]));
       }
     });
   });
@@ -285,6 +290,7 @@ export async function returnTool(loanId: number, _: ActionState, form: FormData)
         [date, condition, text(form, "return_note") || null, user.id, loanId],
       );
       await c.query("UPDATE tools SET status = $1 WHERE id = $2", [status, loan.tool_id]);
+      await audit(c, user, "ទទួលគ្រឿងម៉ូទ័រវិញ", "loan", loanId, await describe(c, "loan", loan), { condition });
     });
   });
   return done(state, `/loans/${loanId}?saved=1`);
@@ -330,7 +336,7 @@ export async function submitChange(
   form: FormData,
 ): Promise<ActionState> {
   const user = await requireUser();
-  if (!isEntity(entity) || !ACTIONS.includes(action)) return { error: "សំណើមិនត្រឹមត្រូវ" };
+  if (!isEntity(entity) || !ACTIONS.includes(action)) return guard(async () => { throw new UserError("សំណើមិនត្រឹមត្រូវ"); });
   const state = await guard(() =>
     tx(async (c) => {
       const row = await lockRecord(c, entity, id);
@@ -359,6 +365,7 @@ export async function submitChange(
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [entity, id, label, action, before, changes, reason, user.id],
       );
+      await audit(c, user, "ផ្ញើសំណើសុំកែ", entity, id, label, { before, changes, reason });
     }),
   );
   if (user.role !== "admin") return done(state, "/requests?sent=1");
@@ -369,7 +376,7 @@ export async function submitChange(
 export async function reviewRequest(id: number, _: ActionState, form: FormData): Promise<ActionState> {
   const admin: User = await requireAdmin();
   const decision = text(form, "decision");
-  if (decision !== "approved" && decision !== "rejected") return { error: "សូមជ្រើសរើសអនុម័ត ឬបដិសេធ" };
+  if (decision !== "approved" && decision !== "rejected") return guard(async () => { throw new UserError("សូមជ្រើសរើសអនុម័ត ឬបដិសេធ"); });
   const state = await guard(() =>
     tx(async (c) => {
       const r = (await c.query("SELECT * FROM change_requests WHERE id = $1 FOR UPDATE", [id])).rows[0];
@@ -397,11 +404,14 @@ export async function reviewRequest(id: number, _: ActionState, form: FormData):
 export async function cancelRequest(id: number, _: ActionState): Promise<ActionState> {
   const user = await requireUser();
   const state = await guard(async () => {
-    const rows = await query(
-      "UPDATE change_requests SET status = 'cancelled' WHERE id = $1 AND requested_by = $2 AND status = 'pending' RETURNING id",
-      [id, user.id],
-    );
-    if (!rows.length) throw new UserError("សំណើនេះមិនអាចបោះបង់បានទេ");
+    await tx(async (c) => {
+      const { rows } = await c.query(
+        "UPDATE change_requests SET status = 'cancelled' WHERE id = $1 AND requested_by = $2 AND status = 'pending' RETURNING entity, entity_id, label",
+        [id, user.id],
+      );
+      if (!rows[0]) throw new UserError("សំណើនេះមិនអាចបោះបង់បានទេ");
+      await audit(c, user, "បោះបង់សំណើ", rows[0].entity, rows[0].entity_id, rows[0].label);
+    });
   });
   return done(state, "/requests?saved=1");
 }
@@ -421,14 +431,14 @@ export async function closeBooks(from: string, to: string, back: string, _: Acti
          WHERE r.entity = 'movement' AND r.status = 'pending' AND v.date <= $1`,
         [to],
       );
-      if (rows[0].n) throw new UserError(`មានសំណើសុំកែស្តុក ${rows[0].n} កំពុងរង់ចាំ។ សូមអនុម័ត ឬបដិសេធជាមុនសិន`);
+      if (rows[0].n) throw new UserError("មានសំណើសុំកែស្តុក {0} កំពុងរង់ចាំ។ សូមអនុម័ត ឬបដិសេធជាមុនសិន", rows[0].n);
       const closing = await c.query("INSERT INTO closings (from_date, to_date, note, closed_by) VALUES ($1,$2,$3,$4) RETURNING id", [
         from,
         to,
         text(form, "note") || null,
         admin.id,
       ]);
-      await audit(c, admin, "បិទបញ្ជី", "closing", closing.rows[0].id, `${day(from)} ដល់ ${day(to)}`);
+      await audit(c, admin, "បិទបញ្ជី", "closing", closing.rows[0].id, `${day(from)} – ${day(to)}`);
     });
   });
   return done(state, `/closing?${new URLSearchParams([...new URLSearchParams(back), ["saved", "1"]])}`);
@@ -441,11 +451,11 @@ export async function reopenBooks(id: number, _: ActionState): Promise<ActionSta
     tx(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(727275)");
       const { rows } = await c.query(
-        "DELETE FROM closings WHERE id = $1 AND id = (SELECT id FROM closings ORDER BY to_date DESC, id DESC LIMIT 1) RETURNING from_date, to_date",
+        "DELETE FROM closings WHERE id = $1 AND id = (SELECT id FROM closings WHERE NOT sample ORDER BY to_date DESC, id DESC LIMIT 1) RETURNING from_date, to_date",
         [id],
       );
       if (!rows[0]) throw new UserError("អាចបើកវិញបានតែបញ្ជីដែលបិទចុងក្រោយប៉ុណ្ណោះ");
-      await audit(c, admin, "បើកបញ្ជីវិញ", "closing", id, `${day(rows[0].from_date)} ដល់ ${day(rows[0].to_date)}`);
+      await audit(c, admin, "បើកបញ្ជីវិញ", "closing", id, `${day(rows[0].from_date)} – ${day(rows[0].to_date)}`);
     }),
   );
   return done(state, "/closing?saved=1");
@@ -457,15 +467,15 @@ export async function saveBusiness(_: ActionState, form: FormData): Promise<Acti
     const name = text(form, "business_name");
     if (!name || name.length > 120) throw new UserError("សូមបំពេញឈ្មោះអាជីវកម្ម (មិនលើស 120 តួ)");
     await tx(async (c) => {
-      await c.query("UPDATE settings SET business_name = $1, address = $2, phone = $3", [
-        name,
-        text(form, "address").slice(0, 300) || null,
-        text(form, "phone").slice(0, 100) || null,
-      ]);
+      const rest = ["warehouse_name", "address", "phone", "email", "tax_id"];
+      await c.query(
+        "UPDATE settings SET business_name = $1, warehouse_name = $2, address = $3, phone = $4, email = $5, tax_id = $6",
+        [name, ...rest.map((key) => text(form, key).slice(0, 300) || null)],
+      );
       await audit(c, admin, "កែព័ត៌មានអាជីវកម្ម", "settings", null, name);
     });
   });
-  return done(state, "/business?saved=1");
+  return done(state, "/settings?saved=1");
 }
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -488,4 +498,58 @@ export async function saveLogo(form: FormData): Promise<ActionState> {
   });
   if (!state.error) revalidatePath("/", "layout");
   return state;
+}
+
+// ---------- Pictures, language and sample data ----------
+
+const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
+
+/** Anyone may upload; putting the picture on an existing record still goes through submitChange. */
+export async function uploadPhoto(form: FormData): Promise<ActionState & { id?: number }> {
+  const user = await requireUser();
+  let id: number | undefined;
+  const state = await guard(async () => {
+    const [full, thumb] = await Promise.all(
+      ["full", "thumb"].map(async (key) => {
+        const file = form.get(key);
+        if (!(file instanceof File) || file.size > 700_000) throw new UserError("រូបភាពធំពេក");
+        const data = Buffer.from(await file.arrayBuffer());
+        if (!data.subarray(0, 3).equals(JPEG)) throw new UserError("ឯកសារនេះមិនមែនជារូបភាពទេ");
+        return data;
+      }),
+    );
+    const [row] = await query(
+      "INSERT INTO photos (type, full_size, thumb, created_by) VALUES ('image/jpeg', $1, $2, $3) RETURNING id",
+      [full, thumb, user.id],
+    );
+    id = row.id;
+  });
+  return { ...state, id };
+}
+
+export async function setLang(lang: string) {
+  (await cookies()).set("lang", lang === "en" ? "en" : "km", { path: "/", maxAge: 31536000, sameSite: "lax" });
+  revalidatePath("/", "layout"); // pages fetched ahead are still in the old language
+}
+
+export async function addSampleData(_: ActionState): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const state = await guard(() =>
+    tx(async (c) => {
+      if (!(await insertSample(c, admin))) throw new UserError("ទិន្នន័យគំរូមានរួចហើយ");
+      await audit(c, admin, "បញ្ចូលទិន្នន័យគំរូ", "settings", null, "");
+    }),
+  );
+  return done(state, "/?saved=1");
+}
+
+export async function deleteSampleData(_: ActionState): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const state = await guard(() =>
+    tx(async (c) => {
+      await removeSample(c);
+      await audit(c, admin, "លុបទិន្នន័យគំរូ", "settings", null, "");
+    }),
+  );
+  return done(state, "/?saved=1");
 }

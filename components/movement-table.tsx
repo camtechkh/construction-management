@@ -1,27 +1,30 @@
+import { getT } from "@/lib/i18n";
 import Link from "./link";
 import type { User } from "@/lib/auth";
 import type { Row } from "@/lib/db";
 import { day, MOVEMENT_TYPE, num } from "@/lib/format";
+import { Thumb } from "./photo";
 import { Badge, Table } from "./ui";
 
-export function MovementTable({ rows, user, hideMaterial }: { rows: Row[]; user: User; hideMaterial?: boolean }) {
+export async function MovementTable({ rows, user, hideMaterial }: { rows: Row[]; user: User; hideMaterial?: boolean }) {
+  const t = await getT();
   const action = (v: Row) =>
     v.voided ? (
-      <Badge tone="muted">បានលុប</Badge>
+      <Badge tone="muted">{t("បានលុប")}</Badge>
     ) : (
       // Stock counts are the admin's own entries, so only the admin can take one back.
-      (v.type !== "adjust" || user.role === "admin") && <Link className="link" href={`/movements/${v.id}`}>កែ</Link>
+      (v.type !== "adjust" || user.role === "admin") && <Link className="link" href={`/movements/${v.id}`}>{t("កែ")}</Link>
     );
   return (
-    <Table empty={!rows.length && "មិនទាន់មានការចេញចូលទេ។"}>
+    <Table empty={!rows.length && t("មិនទាន់មានការចេញចូលទេ។")}>
       <thead>
         <tr>
-          <th>កាលបរិច្ឆេទ</th>
-          {!hideMaterial && <th>សម្ភារៈ</th>}
-          <th className="n">ចំនួន</th>
-          <th className="hidden md:table-cell">អ្នកផ្គត់ផ្គង់ / អ្នកទទួល</th>
-          <th className="hidden lg:table-cell">លេខប័ណ្ណ</th>
-          <th className="hidden lg:table-cell">អ្នកបញ្ចូល</th>
+          <th>{t("កាលបរិច្ឆេទ")}</th>
+          {!hideMaterial && <th>{t("សម្ភារៈ")}</th>}
+          <th className="n">{t("ចំនួន")}</th>
+          <th className="hidden md:table-cell">{t("អ្នកផ្គត់ផ្គង់ / អ្នកទទួល")}</th>
+          <th className="hidden lg:table-cell">{t("លេខប័ណ្ណ")}</th>
+          <th className="hidden lg:table-cell">{t("អ្នកបញ្ចូល")}</th>
           <th className="hidden sm:table-cell" />
         </tr>
       </thead>
@@ -30,10 +33,15 @@ export function MovementTable({ rows, user, hideMaterial }: { rows: Row[]; user:
           <tr key={v.id} className={v.voided ? "text-soft" : ""}>
             <td className="whitespace-nowrap">
               {day(v.date)}
-              <span className="block"><Badge tone={v.voided ? "muted" : MOVEMENT_TYPE[v.type].tone}>{MOVEMENT_TYPE[v.type].label}</Badge></span>
+              <span className="block"><Badge tone={v.voided ? "muted" : MOVEMENT_TYPE[v.type].tone}>{t(MOVEMENT_TYPE[v.type].label)}</Badge></span>
             </td>
             {!hideMaterial && (
-              <td><Link className="link" href={`/materials/${v.material_id}`}>{v.name}</Link><span className="block text-sm text-soft">{v.code}</span></td>
+              <td>
+                <div className="flex gap-3">
+                  <Thumb id={v.photo_id} kind="material" className="hidden size-11 sm:grid" />
+                  <div><Link className="link" href={`/materials/${v.material_id}`}>{v.name}</Link><span className="block text-sm text-soft">{v.code}</span></div>
+                </div>
+              </td>
             )}
             <td className="n">
               <span className={v.voided ? "line-through" : "font-medium"}>{v.delta > 0 && "+"}{num(v.delta)} {v.unit}</span>

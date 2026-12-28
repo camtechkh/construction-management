@@ -1,8 +1,9 @@
 "use client";
 
+import { useT } from "@/components/i18n";
 import { useId, useState } from "react";
 
-export type Option = { id: number; label: string; sub?: string };
+export type Option = { id: number; label: string; sub?: string; photo?: number | null };
 
 /** Type-to-search select, for lists too long to scroll through on a phone. */
 export function Picker({
@@ -18,6 +19,7 @@ export function Picker({
   placeholder: string;
   label: string;
 }) {
+  const t = useT();
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -76,7 +78,7 @@ export function Picker({
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
-              className={`cursor-pointer px-3 py-2 ${i === active ? "bg-accent/10" : "hover:bg-paper"}`}
+              className={`flex cursor-pointer items-center gap-3 px-3 py-2 ${i === active ? "bg-accent/10" : "hover:bg-paper"}`}
               // mousedown fires before the input loses focus and closes the list
               onMouseDown={(e) => {
                 e.preventDefault();
@@ -84,11 +86,17 @@ export function Picker({
                 (document.activeElement as HTMLElement)?.blur();
               }}
             >
-              {o.label}
-              {o.sub && <span className="block text-sm text-soft">{o.sub}</span>}
+              {o.photo && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={`/photo/${o.photo}?s=t`} alt="" loading="lazy" className="size-10 shrink-0 rounded border border-line object-cover" />
+              )}
+              <span className="min-w-0">
+                {o.label}
+                {o.sub && <span className="block text-sm text-soft">{o.sub}</span>}
+              </span>
             </li>
           ))}
-          {!found.length && <li className="px-3 py-2 text-soft">រកមិនឃើញ</li>}
+          {!found.length && <li className="px-3 py-2 text-soft">{t("រកមិនឃើញ")}</li>}
         </ul>
       )}
     </div>

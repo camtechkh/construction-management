@@ -11,10 +11,10 @@
 3. ចុច **Deploy**។ ពេលនេះទំព័រចូលគណនីនឹងប្រាប់ថា មិនទាន់ភ្ជាប់ Database។
 4. ក្នុង Project បើកផ្ទាំង **Storage** រួចបង្កើត Database **Neon** ហើយ Connect ជាមួយ Project នេះ។ **ជ្រើសរើស Region សិង្ហបុរី (Singapore)** ព្រោះកម្មវិធីនេះដំណើរការនៅសិង្ហបុរីដែរ។ បើ Database នៅឆ្ងាយ ប្រព័ន្ធនឹងយឺត។ ទុក Connection Name (prefix) ឱ្យនៅទទេ ដើម្បីឱ្យអថេរមានឈ្មោះ `DATABASE_URL`។
 5. បើក **Deployments** ចុច `…` លើ Deployment ចុងក្រោយ រួចចុច **Redeploy**។ តារាង និងគណនី Admin នឹងត្រូវបង្កើតដោយស្វ័យប្រវត្តិ។
-6. ចូលគណនី Admin បើក **អាជីវកម្ម និង Logo** ដើម្បីបំពេញឈ្មោះ និងអាប់ឡូត Logo។
+6. ចូលគណនី Admin បើក **ការកំណត់** ដើម្បីបំពេញព័ត៌មានក្រុមហ៊ុន និងអាប់ឡូត Logo។ នៅទំព័រដដែល មានប៊ូតុង **បញ្ចូលទិន្នន័យគំរូ** សម្រាប់សាកល្បង និង **លុបទិន្នន័យគំរូ** មុនប្រើពិតប្រាកដ។
 7. បើក **អ្នកប្រើប្រាស់** រួចបង្កើតគណនី Staff។
 
-`ADMIN_PASSWORD` ប្រើតែម្ដង សម្រាប់បង្កើតគណនីដំបូង។ ក្រោយមកប្ដូរពាក្យសម្ងាត់ក្នុង **គណនីរបស់ខ្ញុំ**។
+`ADMIN_PASSWORD` ប្រើតែម្ដង សម្រាប់បង្កើតគណនីដំបូង។ ក្រោយមកប្ដូរពាក្យសម្ងាត់ក្នុង **ការកំណត់**។
 
 ## សិទ្ធិអ្នកប្រើ
 
@@ -23,8 +23,8 @@
 | បញ្ចូលសម្ភារៈ គ្រឿងម៉ូទ័រ ការដ្ឋាន ចេញ ចូល ប្រគល់វិញ | បាន | បាន |
 | កែ ឬលុបទិន្នន័យដែលបានបញ្ចូល | បានភ្លាម | ត្រូវផ្ញើសំណើ ហើយរង់ចាំ Admin អនុម័ត |
 | រាប់ស្តុក, កត់ត្រាម៉ាស៊ីនបាត់ក្រៅពេលប្រគល់ | បាន | មិនបាន |
-| បិទបញ្ជី, បើកបញ្ជីវិញ, ព័ត៌មានអាជីវកម្ម និង Logo | បាន | មើលរបាយការណ៍បាន តែបិទមិនបាន |
-| អ្នកប្រើប្រាស់, កំណត់ហេតុសកម្មភាព | បាន | មិនបាន |
+| បិទបញ្ជី, បើកបញ្ជីវិញ, ព័ត៌មានក្រុមហ៊ុន Logo និងទិន្នន័យគំរូ | បាន | មើលរបាយការណ៍បាន តែបិទមិនបាន |
+| អ្នកប្រើប្រាស់, តាមដានសកម្មភាព | បាន | មិនបាន |
 
 ## For developers
 
@@ -40,7 +40,9 @@ npm run dev
 - `migrations/` holds numbered SQL files. `npm run build` applies new ones first, so add a file rather than editing an applied one. Vercel preview builds do this too: give previews their own Neon branch.
 - `lib/fields.ts` lists the editable fields of every record; forms, validation and change requests follow it.
 - `lib/changes.ts` `applyChange` is the only path for corrections, whether by an admin or through an approved request.
-- `lib/reports.ts` defines every exportable list; paper (A4/A5), picture and CSV output all read from it.
+- `lib/reports.ts` defines every exportable list; paper (A4/A5), picture, PDF and Excel output all read from it.
+- Khmer text is the translation key; `lib/en.ts` holds the English. `npm run check` type-checks and reports texts without English.
+- Rows made by the sample data button have `sample = true`. A new table with sample rows needs that column and a step in `removeSample` (`lib/sample.ts`).
 - A closing locks stock movements dated on or before its last day. Every write to `movements` must call `assertOpen` first.
 - `vercel.json` pins functions to Singapore (`sin1`). Keep the database in the same region.
 - `materials.qty` is a running balance. Change it only together with a row in `movements`.

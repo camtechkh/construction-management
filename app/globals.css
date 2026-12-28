@@ -51,7 +51,10 @@
     @apply rounded-lg border border-line bg-white p-4 sm:p-5;
   }
   .btn {
-    @apply inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-white px-4 py-1.5 font-medium whitespace-nowrap hover:border-soft disabled:opacity-50;
+    @apply inline-flex gap-2 min-h-11 items-center justify-center rounded-md border border-line bg-white px-4 py-1.5 font-medium whitespace-nowrap hover:border-soft disabled:opacity-50;
+  }
+  .btn svg {
+    @apply size-5 shrink-0;
   }
   .btn-main {
     @apply border-accent bg-accent text-white hover:border-accent-dark hover:bg-accent-dark;
@@ -87,10 +90,13 @@
   .tbl :is(th, td):last-child {
     @apply border-r-0;
   }
-  .tbl tbody tr:hover td {
+  .tbl tbody tr:nth-child(even) td {
+    @apply bg-[#f8faf9];
+  }
+  .tbl tbody tr:is(:hover, :active) td {
     @apply bg-accent/5;
   }
-  .tbl tbody td:hover {
+  .tbl tbody tr td:is(:hover, :active) {
     @apply bg-accent/15 shadow-[inset_0_0_0_1px_var(--color-accent)];
   }
   .tbl tr:last-child td {

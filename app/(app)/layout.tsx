@@ -1,46 +1,48 @@
+import { getT } from "@/lib/i18n";
+import { LogOut } from "lucide-react";
 import { Suspense } from "react";
 import { Flash } from "@/components/flash";
-import { Nav } from "@/components/nav";
+import { Nav, type NavGroup } from "@/components/nav";
 import { logout } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { getBusiness } from "@/lib/business";
 import { ROLE } from "@/lib/format";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const t = await getT();
   const [user, business] = await Promise.all([requireUser(), getBusiness()]);
   const admin = user.role === "admin";
-  const groups = [
-    { items: [{ href: "/", label: "ទិដ្ឋភាពទូទៅ" }, { href: "/requests", label: "សំណើសុំកែ", count: user.pending }] },
+  const groups: NavGroup[] = [
+    { items: [{ href: "/", label: t("ទិដ្ឋភាពទូទៅ") }, { href: "/requests", label: t("សំណើសុំកែ"), count: user.pending }] },
     {
-      title: "ស្តុកសម្ភារៈ",
+      title: t("ស្តុកសម្ភារៈ"),
       items: [
-        { href: "/materials", label: "បញ្ជីសម្ភារៈ" },
-        { href: "/stock/in", label: "ទទួលចូល" },
-        { href: "/stock/out", label: "បើកចេញ" },
-        { href: "/movements", label: "ប្រវត្តិចេញចូល" },
+        { href: "/materials", label: t("បញ្ជីសម្ភារៈ") },
+        { href: "/stock/in", label: t("ទទួលចូល") },
+        { href: "/stock/out", label: t("បើកចេញ") },
+        { href: "/movements", label: t("ប្រវត្តិចេញចូល") },
       ],
     },
     {
-      title: "គ្រឿងម៉ូទ័រ",
+      title: t("គ្រឿងម៉ូទ័រ"),
       items: [
-        { href: "/tools", label: "បញ្ជីគ្រឿងម៉ូទ័រ" },
-        { href: "/checkout", label: "បើកចេញប្រើ" },
-        { href: "/loans", label: "ប្រគល់វិញ និងប្រវត្តិ" },
+        { href: "/tools", label: t("បញ្ជីគ្រឿងម៉ូទ័រ") },
+        { href: "/checkout", label: t("បើកចេញប្រើ") },
+        { href: "/loans", label: t("ប្រគល់វិញ និងប្រវត្តិ") },
       ],
     },
     {
-      title: "ផ្សេងៗ",
+      title: t("ផ្សេងៗ"),
       items: [
-        { href: "/closing", label: "បិទបញ្ជី" },
-        { href: "/projects", label: "ការដ្ឋាន" },
+        { href: "/closing", label: t("បិទបញ្ជី") },
+        { href: "/projects", label: t("ការដ្ឋាន") },
         ...(admin
-          ? [
-              { href: "/business", label: "អាជីវកម្ម និង Logo" },
-              { href: "/users", label: "អ្នកប្រើប្រាស់" },
-              { href: "/audit", label: "កំណត់ហេតុសកម្មភាព" },
-            ]
+          ? ([
+              { href: "/users", label: t("អ្នកប្រើប្រាស់") },
+              { href: "/audit", label: t("តាមដានសកម្មភាព") },
+            ] as const)
           : []),
-        { href: "/account", label: "គណនីរបស់ខ្ញុំ" },
+        { href: "/settings", label: t("ការកំណត់") },
       ],
     },
   ];
@@ -48,13 +50,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <>
       <Nav groups={groups} business={business}>
         <p className="font-medium">{user.name}</p>
-        <p className="text-sm text-white/70">{ROLE[user.role]}</p>
+        <p className="text-sm text-white/70">{t(ROLE[user.role])}</p>
         <form action={logout}>
-          <button className="mt-2 min-h-11 underline underline-offset-4">ចាកចេញ</button>
+          <button className="mt-2 flex min-h-11 items-center gap-2 underline-offset-4 hover:underline">
+            <LogOut aria-hidden className="size-5" /> {t("ចាកចេញ")}</button>
         </form>
       </Nav>
       <main className="p-4 sm:p-6 lg:ml-(--nav)">
-        <div className="mx-auto max-w-6xl">
+        <div className="mx-auto max-w-7xl">
           <Suspense>
             <Flash />
           </Suspense>

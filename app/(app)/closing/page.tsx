@@ -1,76 +1,91 @@
-import type { Metadata } from "next";
+import { getT, pageTitle } from "@/lib/i18n";
+import { CalendarCheck, ChevronLeft, ChevronRight, Search as SearchIcon } from "lucide-react";
+import Form from "next/form";
 import { ActionForm } from "@/components/action-form";
 import { Fold } from "@/components/change-form";
 import { DateInput } from "@/components/date-input";
 import Link from "@/components/link";
-import { Badge, ExportLink, PageHeader, Table } from "@/components/ui";
+import { Badge, ExportBar, PageHeader, Table } from "@/components/ui";
 import { closeBooks, reopenBooks } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { closingReport, neighbours, readPeriod, type By } from "@/lib/closing";
 import { query } from "@/lib/db";
 import { day, num, time } from "@/lib/format";
+import { categories } from "@/lib/lists";
 import { readSearch, type Search } from "@/lib/params";
 
-export const metadata: Metadata = { title: "បិទបញ្ជី" };
+export const generateMetadata = pageTitle("បិទបញ្ជី");
 
 const TABS: [By, string][] = [["day", "ប្រចាំថ្ងៃ"], ["week", "ប្រចាំសប្ដាហ៍"], ["month", "ប្រចាំខែ"], ["range", "ចន្លោះថ្ងៃ"]];
 
 export default async function Closing({ searchParams }: { searchParams: Search }) {
+  const t = await getT();
   const user = await requireUser();
   const admin = user.role === "admin";
-  const { params } = await readSearch(searchParams, ["by", "date", "from", "to"]);
+  const { params } = await readSearch(searchParams, ["by", "date", "from", "to", "q", "category"]);
   const p = readPeriod(params);
-  const [r, closings] = await Promise.all([
-    closingReport(p.from, p.to),
+  const [r, closings, types] = await Promise.all([
+    closingReport(p.from, p.to, params),
     query("SELECT c.*, u.name FROM closings c JOIN users u ON u.id = c.closed_by ORDER BY c.to_date DESC, c.id DESC LIMIT 30"),
+    categories("materials"),
   ]);
-  const lock = closings[0]?.to_date as string | undefined;
+  const lock = closings.find((c) => !c.sample)?.to_date as string | undefined;
   const closed = !!lock && lock >= p.to;
   const near = neighbours(p);
-  const label = p.from === p.to ? day(p.from) : `${day(p.from)} ដល់ ${day(p.to)}`;
+  const label = p.from === p.to ? day(p.from) : t("{0} ដល់ {1}", day(p.from), day(p.to));
   const address: Record<string, string> = p.by === "range" ? { by: p.by, from: p.from, to: p.to } : { by: p.by, date: p.anchor };
+  const narrowed: Record<string, string> = { ...(params.q && { q: params.q }), ...(params.category && { category: params.category }) };
+  const latest = closings.find((c) => !c.sample)?.id;
   const stats: [string, string][] = [
-    ["សម្ភារៈមានចលនា", `${r.materials.filter((m) => m.received || m.issued || m.adjusted).length} មុខ`],
-    ["តម្លៃទិញចូល", `$${num(r.cost, 2)}`],
-    ["គ្រឿងម៉ូទ័របើកចេញ", num(r.tools.out)],
-    ["គ្រឿងម៉ូទ័រប្រគល់វិញ", num(r.tools.returned)],
-    ["នៅក្រៅឃ្លាំងចុងគ្រា", num(r.tools.still_out)],
+    [t("សម្ភារៈមានចលនា"), t("{0} មុខ", r.materials.filter((m) => m.received || m.issued || m.adjusted).length)],
+    [t("តម្លៃទិញចូល"), `$${num(r.cost, 2)}`],
+    [t("គ្រឿងម៉ូទ័របើកចេញ"), num(r.tools.out)],
+    [t("គ្រឿងម៉ូទ័រប្រគល់វិញ"), num(r.tools.returned)],
+    [t("នៅក្រៅឃ្លាំងចុងគ្រា"), num(r.tools.still_out)],
   ];
   return (
     <>
-      <PageHeader title="បិទបញ្ជី" sub="សង្ខេបស្តុកដើមគ្រា ចូល ចេញ និងចុងគ្រា។">
-        <ExportLink kind="closing" params={address} />
+      <PageHeader icon={CalendarCheck} title={t("បិទបញ្ជី")} sub={t("សង្ខេបស្តុកដើមគ្រា ចូល ចេញ និងចុងគ្រា។")}>
+        <ExportBar kind="closing" params={{ ...address, ...narrowed }} />
       </PageHeader>
 
-      <nav aria-label="រយៈពេល" className="mb-3 grid grid-cols-2 gap-1 rounded-lg border border-line bg-white p-1 sm:grid-cols-4">
+      <nav aria-label={t("រយៈពេល")} className="mb-3 grid grid-cols-2 gap-1 rounded-lg border border-line bg-white p-1 sm:grid-cols-4">
         {TABS.map(([by, text]) => (
           <Link key={by} href={`/closing?by=${by}`} aria-current={by === p.by ? "page" : undefined} className={`rounded-md px-3 py-2 text-center font-medium ${by === p.by ? "bg-frame text-white" : "hover:bg-paper"}`}>
-            {text}
+            {t(text)}
           </Link>
         ))}
       </nav>
 
-      <form key={`${p.by}${p.from}${p.to}`} className="mb-5 flex flex-wrap items-end gap-2">
+      <Form action="/closing" key={JSON.stringify(params)} className="mb-5 flex flex-wrap items-end gap-2">
         <input type="hidden" name="by" value={p.by} />
         {p.by === "range" ? (
           <>
-            <label className="text-sm text-soft">ពីថ្ងៃ<DateInput name="from" defaultValue={p.from} required /></label>
-            <label className="text-sm text-soft">ដល់ថ្ងៃ<DateInput name="to" defaultValue={p.to} required /></label>
+            <label className="text-sm text-soft">{t("ពីថ្ងៃ")}<DateInput name="from" defaultValue={p.from} required /></label>
+            <label className="text-sm text-soft">{t("ដល់ថ្ងៃ")}<DateInput name="to" defaultValue={p.to} required /></label>
           </>
         ) : (
           <>
-            <Link className="btn" href={`/closing?by=${p.by}&date=${near.previous}`}>មុន</Link>
-            <DateInput name="date" label="ជ្រើសរើសថ្ងៃ" defaultValue={p.anchor} required />
-            {near.next && <Link className="btn" href={`/closing?by=${p.by}&date=${near.next}`}>បន្ទាប់</Link>}
+            <Link className="btn" href={`/closing?by=${p.by}&date=${near.previous}`}><ChevronLeft aria-hidden /> {t("មុន")}</Link>
+            <DateInput name="date" label={t("ជ្រើសរើសថ្ងៃ")} defaultValue={p.anchor} required />
+            {near.next && <Link className="btn" href={`/closing?by=${p.by}&date=${near.next}`}>{t("បន្ទាប់")} <ChevronRight aria-hidden /></Link>}
           </>
         )}
-        <button className="btn">បង្ហាញ</button>
-      </form>
+        <label className="text-sm text-soft">{t("ឈ្មោះ ឬលេខកូដ")}<input name="q" defaultValue={params.q} className="input text-ink" /></label>
+        <label className="text-sm text-soft">
+          {t("ប្រភេទ")}
+          <select name="category" defaultValue={params.category ?? ""} className="input text-ink">
+            <option value="">{t("ទាំងអស់")}</option>
+            {types.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+          </select>
+        </label>
+        <button className="btn"><SearchIcon aria-hidden /> {t("បង្ហាញ")}</button>
+      </Form>
 
       <section className="mb-6 overflow-hidden rounded-lg border border-line bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b-4 border-accent bg-frame px-4 py-3 text-white sm:px-5">
           <h2 className="text-xl leading-9">{label}</h2>
-          <span className={`rounded px-3 py-0.5 font-medium ${closed ? "bg-white text-ok" : "bg-white/15"}`}>{closed ? "បានបិទ" : "មិនទាន់បិទ"}</span>
+          <span className={`rounded px-3 py-0.5 font-medium ${closed ? "bg-white text-ok" : "bg-white/15"}`}>{closed ? t("បានបិទ") : t("មិនទាន់បិទ")}</span>
         </div>
         <dl className="grid grid-cols-2 gap-px bg-line sm:grid-cols-5">
           {stats.map(([k, v], i) => (
@@ -84,10 +99,10 @@ export default async function Closing({ searchParams }: { searchParams: Search }
 
       <div className="space-y-6">
         <section>
-          <h2 className="mb-2">ស្តុកសម្ភារៈ</h2>
-          <Table empty={!r.materials.length && "មិនមានស្តុក ឬចលនាក្នុងរយៈពេលនេះទេ។"}>
+          <h2 className="mb-2">{t("ស្តុកសម្ភារៈ")}</h2>
+          <Table empty={!r.materials.length && t("មិនមានស្តុក ឬចលនាក្នុងរយៈពេលនេះទេ។")}>
             <thead>
-              <tr><th>សម្ភារៈ</th><th className="n">ដើមគ្រា</th><th className="n">ចូល</th><th className="n">ចេញ</th><th className="n">កែតាមការរាប់</th><th className="n">ចុងគ្រា</th></tr>
+              <tr><th>{t("សម្ភារៈ")}</th><th className="n">{t("ដើមគ្រា")}</th><th className="n">{t("ចូល")}</th><th className="n">{t("ចេញ")}</th><th className="n">{t("កែតាមការរាប់")}</th><th className="n">{t("ចុងគ្រា")}</th></tr>
             </thead>
             <tbody>
               {r.materials.map((m) => (
@@ -106,12 +121,12 @@ export default async function Closing({ searchParams }: { searchParams: Search }
 
         {r.projects.length > 0 && (
           <section>
-            <h2 className="mb-2">បើកចេញតាមការដ្ឋាន</h2>
+            <h2 className="mb-2">{t("បើកចេញតាមការដ្ឋាន")}</h2>
             <Table>
-              <thead><tr><th>ការដ្ឋាន</th><th>សម្ភារៈ</th><th className="n">ចំនួន</th></tr></thead>
+              <thead><tr><th>{t("ការដ្ឋាន")}</th><th>{t("សម្ភារៈ")}</th><th className="n">{t("ចំនួន")}</th></tr></thead>
               <tbody>
                 {r.projects.map((x, i) => (
-                  <tr key={i}><td>{x.project}</td><td>{x.name}</td><td className="n font-medium">{num(x.qty)} {x.unit}</td></tr>
+                  <tr key={i}><td>{x.project ?? t("មិនបញ្ជាក់ការដ្ឋាន")}</td><td>{x.name}</td><td className="n font-medium">{num(x.qty)} {x.unit}</td></tr>
                 ))}
               </tbody>
             </Table>
@@ -119,11 +134,11 @@ export default async function Closing({ searchParams }: { searchParams: Search }
         )}
 
         {admin && !closed && (
-          <Fold title={`បិទបញ្ជី ${label}`}>
-            <p>ក្រោយពេលបិទ គ្មានអ្នកណាអាចបញ្ចូល កែ ឬលុបស្តុកសម្ភារៈចាប់ពីថ្ងៃទី {day(p.to)} ថយក្រោយបានទេ រហូតដល់ Admin បើកបញ្ជីវិញ។</p>
-            <ActionForm action={closeBooks.bind(null, p.from, p.to, new URLSearchParams(address).toString())} submit="បិទបញ្ជី">
+          <Fold title={t("បិទបញ្ជី {0}", label)}>
+            <p>{t("ក្រោយពេលបិទ គ្មានអ្នកណាអាចបញ្ចូល កែ ឬលុបស្តុកសម្ភារៈចាប់ពីថ្ងៃទី {0} ថយក្រោយបានទេ រហូតដល់ Admin បើកបញ្ជីវិញ។", day(p.to))}</p>
+            <ActionForm action={closeBooks.bind(null, p.from, p.to, new URLSearchParams(address).toString())} submit={t("បិទបញ្ជី")}>
               <div>
-                <label className="label" htmlFor="closing-note">កំណត់ចំណាំ</label>
+                <label className="label" htmlFor="closing-note">{t("កំណត់ចំណាំ")}</label>
                 <input id="closing-note" name="note" className="input" />
               </div>
             </ActionForm>
@@ -131,19 +146,19 @@ export default async function Closing({ searchParams }: { searchParams: Search }
         )}
 
         <section>
-          <h2 className="mb-2">បញ្ជីដែលបានបិទ</h2>
-          <Table empty={!closings.length && "មិនទាន់មានបញ្ជីដែលបានបិទទេ។"}>
-            <thead><tr><th>រយៈពេល</th><th className="hidden sm:table-cell">បិទដោយ</th><th /></tr></thead>
+          <h2 className="mb-2">{t("បញ្ជីដែលបានបិទ")}</h2>
+          <Table empty={!closings.length && t("មិនទាន់មានបញ្ជីដែលបានបិទទេ។")}>
+            <thead><tr><th>{t("រយៈពេល")}</th><th className="hidden sm:table-cell">{t("បិទដោយ")}</th><th /></tr></thead>
             <tbody>
-              {closings.map((c, i) => (
+              {closings.map((c) => (
                 <tr key={c.id}>
                   <td>
-                    <Link className="link" href={`/closing?by=range&from=${c.from_date}&to=${c.to_date}`}>{day(c.from_date)} ដល់ {day(c.to_date)}</Link>
+                    <Link className="link" href={`/closing?by=range&from=${c.from_date}&to=${c.to_date}`}>{day(c.from_date)}{" "}{t("ដល់")}{" "}{day(c.to_date)}</Link>
                     {c.note && <span className="block text-sm text-soft">{c.note}</span>}
                   </td>
                   <td className="hidden sm:table-cell">{c.name}<span className="block text-sm text-soft">{time(c.closed_at)}</span></td>
                   <td className="text-right">
-                    {i === 0 && admin ? <ActionForm action={reopenBooks.bind(null, c.id)} submit="បើកវិញ" submitClass="btn" /> : <Badge tone="ok">បានបិទ</Badge>}
+                    {c.sample ? <Badge tone="muted">{t("គំរូ")}</Badge> : c.id === latest && admin ? <ActionForm action={reopenBooks.bind(null, c.id)} submit={t("បើកវិញ")} submitClass="btn" /> : <Badge tone="ok">{t("បានបិទ")}</Badge>}
                   </td>
                 </tr>
               ))}

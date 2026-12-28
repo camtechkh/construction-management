@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { query } from "./db";
 import { UserError } from "./errors";
 import { day, today } from "./format";
-import { asDate } from "./params";
+import { asDate, like } from "./params";
 
 export type By = "day" | "week" | "month" | "range";
 export type Period = { by: By; from: string; to: string; anchor: string };
@@ -43,7 +43,8 @@ export function neighbours(p: Period) {
   return { previous: shift(p.from, -1), next: next <= today() ? next : null };
 }
 
-export async function closingReport(from: string, to: string) {
+export async function closingReport(from: string, to: string, filter: { q?: string; category?: string } = {}) {
+  const only = [like(filter.q), filter.category || null];
   const [materials, projects, [t]] = await Promise.all([
     query(
       `SELECT * FROM (
@@ -55,17 +56,19 @@ export async function closingReport(from: string, to: string) {
            coalesce(sum(v.delta), 0) AS closing,
            sum(v.delta * v.unit_price) FILTER (WHERE v.date >= $1 AND v.type = 'in') AS cost
          FROM materials m JOIN movements v ON v.material_id = m.id AND NOT v.voided AND v.date <= $2
+         WHERE ($3::text IS NULL OR concat_ws(' ', m.code, m.name) ILIKE $3) AND ($4::text IS NULL OR m.category = $4)
          GROUP BY m.id) r
        WHERE opening <> 0 OR received <> 0 OR issued <> 0 OR adjusted <> 0 OR closing <> 0
        ORDER BY name, id`,
-      [from, to],
+      [from, to, ...only],
     ),
     query(
-      `SELECT coalesce(p.name, 'មិនបញ្ជាក់ការដ្ឋាន') AS project, m.code, m.name, m.unit, -sum(v.delta) AS qty
+      `SELECT p.name AS project, m.code, m.name, m.unit, -sum(v.delta) AS qty
        FROM movements v JOIN materials m ON m.id = v.material_id LEFT JOIN projects p ON p.id = v.project_id
        WHERE v.type = 'out' AND NOT v.voided AND v.date BETWEEN $1 AND $2
+         AND ($3::text IS NULL OR concat_ws(' ', m.code, m.name) ILIKE $3) AND ($4::text IS NULL OR m.category = $4)
        GROUP BY p.id, p.name, m.id ORDER BY p.name NULLS LAST, m.name`,
-      [from, to],
+      [from, to, ...only],
     ),
     query(
       `SELECT count(*) FILTER (WHERE out_date BETWEEN $1 AND $2) AS out,
@@ -82,8 +85,8 @@ export async function closingReport(from: string, to: string) {
 /** Refuses to touch stock in a closed period. Holds off a closing until this transaction ends. */
 export async function assertOpen(c: PoolClient, ...dates: string[]) {
   await c.query("SELECT pg_advisory_xact_lock_shared(727275)");
-  const { rows } = await c.query("SELECT max(to_date) AS lock FROM closings");
+  const { rows } = await c.query("SELECT max(to_date) AS lock FROM closings WHERE NOT sample");
   const lock = rows[0].lock as string | null;
   const bad = lock && dates.find((d) => d <= lock);
-  if (bad) throw new UserError(`បញ្ជីបានបិទរហូតដល់ ${day(lock)} ដូច្នេះមិនអាចបញ្ចូល ឬកែស្តុកថ្ងៃទី ${day(bad)} បានទេ។ សូមឱ្យ Admin បើកបញ្ជីវិញជាមុនសិន`);
+  if (bad) throw new UserError("បញ្ជីបានបិទរហូតដល់ {0} ដូច្នេះមិនអាចបញ្ចូល ឬកែស្តុកថ្ងៃទី {1} បានទេ។ សូមឱ្យ Admin បើកបញ្ជីវិញជាមុនសិន", day(lock), day(bad));
 }

@@ -1,14 +1,17 @@
 "use client";
 
+import { useT } from "@/components/i18n";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, FileSpreadsheet, FileText, Image as ImageIcon, Printer } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Business } from "@/lib/business";
+import type { PdfPage } from "@/lib/pdf";
 import type { Report, Section } from "@/lib/reports";
 
 // Portrait paper at 96 pixels per inch.
 const PAPER = {
-  A4: { width: 794, height: 1122, pad: 38, font: 12.5 },
-  A5: { width: 559, height: 793, pad: 26, font: 10.5 },
+  A4: { width: 794, height: 1122, pad: 38, font: 12.5, points: { width: 595.28, height: 841.89 } },
+  A5: { width: 559, height: 793, pad: 26, font: 10.5, points: { width: 419.53, height: 595.28 } },
 } as const;
 type Size = keyof typeof PAPER;
 
@@ -18,13 +21,14 @@ const SHORT = /^[\x21-\x7e]{1,12}$/;
 type Part = { section: number; from: number; to: number };
 type Layout = { size: Size; pages: Part[][]; widths: number[][] };
 
-type Props = { report: Report; business: Business; printedAt: string; file: string; csv: string; full: boolean };
+type Props = { report: Report; business: Business; printedAt: string; file: string; excel: string; full: boolean; go?: "image" | "pdf" };
 
-export function PrintView({ report, business, printedAt, file, csv, full }: Props) {
+export function PrintView({ report, business, printedAt, file, excel, full, go }: Props) {
+  const t = useT();
   const router = useRouter();
   const [size, setSize] = useState<Size>("A4");
   const [layout, setLayout] = useState<Layout | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const measure = useRef<HTMLDivElement>(null);
   const sheets = useRef<HTMLDivElement>(null);
@@ -50,27 +54,43 @@ export function PrintView({ report, business, printedAt, file, csv, full }: Prop
   const ready = layout?.size === size;
   const pages = ready ? layout.pages : [];
 
-  async function saveImages() {
-    setBusy(true);
-    setError("");
-    try {
-      const { domToBlob } = await import("modern-screenshot");
-      const nodes = [...sheets.current!.querySelectorAll<HTMLElement>(".sheet")];
-      for (const [i, node] of nodes.entries()) {
-        const blob = await domToBlob(node, { scale: 2, type: "image/png", backgroundColor: "#ffffff" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${file}-${size}${nodes.length > 1 ? `-${i + 1}` : ""}.png`;
-        a.click();
-        await new Promise((r) => setTimeout(r, 300)); // browsers drop downloads fired back to back
-        URL.revokeObjectURL(url);
+  const save = useCallback(
+    async (as: "image" | "pdf") => {
+      setProgress(t("កំពុងរៀបចំ…"));
+      setError("");
+      try {
+        const [{ domToBlob }, { makePdf }] = await Promise.all([import("modern-screenshot"), import("@/lib/pdf")]);
+        const nodes = [...sheets.current!.querySelectorAll<HTMLElement>(".sheet")];
+        const scale = as === "pdf" ? 2.5 : 2;
+        const pdf: PdfPage[] = [];
+        for (const [i, node] of nodes.entries()) {
+          setProgress(t("ទំព័រ {0} / {1}", i + 1, nodes.length));
+          const type = as === "pdf" ? "image/jpeg" : "image/png";
+          const blob = await domToBlob(node, { scale, type, quality: 0.9, backgroundColor: "#ffffff", style: { margin: "0", boxShadow: "none" } });
+          if (as === "pdf") {
+            const { width, height } = await createImageBitmap(blob);
+            pdf.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width, height });
+          } else {
+            download(blob, `${file}-${size}${nodes.length > 1 ? `-${i + 1}` : ""}.png`);
+            await new Promise((r) => setTimeout(r, 300)); // browsers drop downloads fired back to back
+          }
+        }
+        if (as === "pdf") download(makePdf(pdf, PAPER[size].points), `${file}-${size}.pdf`);
+      } catch {
+        setError(t("មិនអាចបង្កើតឯកសារបានទេ។ សូមប្រើ «បោះពុម្ព» ជំនួស។"));
       }
-    } catch {
-      setError("មិនអាចបង្កើតរូបភាពបានទេ។ សូមប្រើ «បោះពុម្ព / PDF» ជំនួស។");
-    }
-    setBusy(false);
-  }
+      setProgress("");
+    },
+    [file, size, t],
+  );
+
+  // Opened from the picture or PDF button of a list: start as soon as the pages are laid out.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!ready || !go || started.current) return;
+    started.current = true;
+    save(go);
+  }, [ready, go, save]);
 
   const style = { width: paper.width, padding: paper.pad, fontSize: paper.font };
   const head = <SheetHead report={report} business={business} printedAt={printedAt} />;
@@ -79,19 +99,21 @@ export function PrintView({ report, business, printedAt, file, csv, full }: Prop
     <div className="min-h-dvh bg-[#dfe5e3] print:bg-white">
       <style>{`@page { size: ${size} portrait; margin: 0; }`}</style>
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-white p-3 print:hidden">
-        <button className="btn" onClick={() => (history.length > 1 ? router.back() : router.push("/"))}>ត្រឡប់</button>
-        <div role="group" aria-label="ទំហំក្រដាស" className="flex">
+        <button className="btn" onClick={() => (history.length > 1 ? router.back() : router.push("/"))}><ArrowLeft aria-hidden /> {t("ត្រឡប់")}</button>
+        <div role="group" aria-label={t("ទំហំក្រដាស")} className="flex">
           {(["A4", "A5"] as const).map((s) => (
             <button key={s} aria-pressed={s === size} className={`btn ${s === "A4" ? "rounded-r-none" : "rounded-l-none border-l-0"} ${s === size ? "bg-frame text-white" : ""}`} onClick={() => setSize(s)}>
-              {s} បញ្ឈរ
+              {s}{" "}{t("បញ្ឈរ")}
             </button>
           ))}
         </div>
-        <button className="btn btn-main" disabled={!ready} onClick={() => window.print()}>បោះពុម្ព / PDF</button>
-        <button className="btn btn-main" disabled={!ready || busy} onClick={saveImages}>{busy ? "កំពុងបង្កើតរូប…" : "ទាញជារូបភាព"}</button>
-        <a className="btn" href={csv}>Excel (CSV)</a>
-        {ready && <span className="text-soft">{pages.length} ទំព័រ</span>}
-        {full && <p className="w-full text-sm text-warn">បង្ហាញតែ 2,000 ជួរដំបូង។ សូមចម្រោះបញ្ជី ឬប្រើ Excel ដើម្បីបានទាំងអស់។</p>}
+        <button className="btn btn-main" disabled={!ready || !!progress} onClick={() => save("pdf")}><FileText aria-hidden /> PDF</button>
+        <button className="btn btn-main" disabled={!ready || !!progress} onClick={() => save("image")}><ImageIcon aria-hidden /> {t("រូបភាព")}</button>
+        <a className="btn" href={excel}><FileSpreadsheet aria-hidden /> Excel</a>
+        <button className="btn" disabled={!ready} onClick={() => window.print()}><Printer aria-hidden /> {t("បោះពុម្ព")}</button>
+        {progress && <span role="status" className="font-medium text-info">{progress}</span>}
+        {ready && <span className="text-soft">{pages.length}{" "}{t("ទំព័រ")}</span>}
+        {full && <p className="w-full text-sm text-warn">{t("បង្ហាញតែ 2,000 ជួរដំបូង។ សូមចម្រោះបញ្ជី ឬប្រើ Excel ដើម្បីបានទាំងអស់។")}</p>}
         {error && <p role="alert" className="w-full text-bad">{error}</p>}
       </div>
 
@@ -104,7 +126,7 @@ export function PrintView({ report, business, printedAt, file, csv, full }: Prop
       </div>
 
       <div ref={sheets} className="space-y-4 overflow-x-auto p-4 print:space-y-0 print:overflow-visible print:p-0">
-        {!ready && <p role="status" className="text-center">កំពុងរៀបចំទំព័រ…</p>}
+        {!ready && <p role="status" className="text-center">{t("កំពុងរៀបចំទំព័រ…")}</p>}
         {pages.map((parts, p) => (
           <div key={p} className="sheet mx-auto flex flex-col shadow-md print:shadow-none" style={{ ...style, height: paper.height }}>
             {head}
@@ -117,6 +139,15 @@ export function PrintView({ report, business, printedAt, file, csv, full }: Prop
       </div>
     </div>
   );
+}
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function narrow(s: Section): Section {
@@ -157,6 +188,7 @@ function paginate(root: HTMLElement, size: Size): Layout {
 }
 
 function SheetHead({ report, business, printedAt }: Pick<Props, "report" | "business" | "printedAt">) {
+  const t = useT();
   return (
     <div className="sheet-head">
       <div className="sheet-business">
@@ -164,10 +196,12 @@ function SheetHead({ report, business, printedAt }: Pick<Props, "report" | "busi
         {business.logo && <img src={business.logo} alt="" />}
         <div>
           <strong>{business.name}</strong>
+          {business.warehouse && <p>{business.warehouse}</p>}
           {business.address && <p>{business.address}</p>}
-          {business.phone && <p>ទូរស័ព្ទ៖ {business.phone}</p>}
+          {(business.phone || business.email) && <p>{[business.phone, business.email].filter(Boolean).join(" | ")}</p>}
+          {business.taxId && <p>VAT TIN: {business.taxId}</p>}
         </div>
-        <p className="sheet-printed">ថ្ងៃទាញចេញ<br />{printedAt}</p>
+        <p className="sheet-printed">{t("ថ្ងៃទាញចេញ")}<br />{printedAt}</p>
       </div>
       <p className="sheet-title">{report.title}</p>
       <p className="sheet-sub">{report.sub}</p>
@@ -176,9 +210,10 @@ function SheetHead({ report, business, printedAt }: Pick<Props, "report" | "busi
 }
 
 function SheetTable({ section, from, to, widths }: { section: Section; from: number; to: number; widths?: number[] }) {
+  const t = useT();
   return (
     <div className="sheet-section">
-      {section.heading && <p className="sheet-heading">{section.heading}{from > 0 && " (ត)"}</p>}
+      {section.heading && <p className="sheet-heading">{from > 0 ? t("{0} (ត)", section.heading) : section.heading}</p>}
       <table style={widths && { tableLayout: "fixed" }}>
         {widths && <colgroup>{widths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>}
         <thead>
@@ -188,7 +223,7 @@ function SheetTable({ section, from, to, widths }: { section: Section; from: num
           {section.rows.slice(from, to).map((row, i) => (
             <tr key={from + i}>{row.map((v, j) => <td key={j} className={`${section.columns[j].right ? "r" : ""} ${SHORT.test(String(v)) ? "short" : ""}`}>{v}</td>)}</tr>
           ))}
-          {!section.rows.length && <tr><td colSpan={section.columns.length}>គ្មានទិន្នន័យ</td></tr>}
+          {!section.rows.length && <tr><td colSpan={section.columns.length}>{t("គ្មានទិន្នន័យ")}</td></tr>}
         </tbody>
       </table>
     </div>
@@ -196,5 +231,6 @@ function SheetTable({ section, from, to, widths }: { section: Section; from: num
 }
 
 function SheetFoot({ page, pages }: { page: number; pages: number }) {
-  return <p className="sheet-foot">ទំព័រ {page} / {pages}</p>;
+  const t = useT();
+  return <p className="sheet-foot">{t("ទំព័រ")}{" "}{page} / {pages}</p>;
 }

@@ -11,6 +11,12 @@ export class UserError extends Error {
 
 const CONSTRAINTS: Record<string, string> = {
   stock_not_negative: "ស្តុកមិនគ្រប់គ្រាន់ទេ។ ចំនួនក្នុងស្តុកមិនអាចតិចជាង 0 បានទេ",
+  invoices_slip: "ប័ណ្ណនេះបានរក្សាទុករួចហើយ",
+  cash_slip: "ប័ណ្ណនេះបានរក្សាទុករួចហើយ",
+  customers_code: "លេខកូដនេះមានរួចហើយ",
+  invoice_dates: "ថ្ងៃត្រូវបង់ប្រាក់ មិនអាចមុនថ្ងៃចេញវិក្កយបត្របានទេ",
+  invoice_vat: "អាករ VAT ត្រូវនៅចន្លោះ 0 ដល់ 100",
+  invoices_customer_id_fkey: "រកមិនឃើញអតិថិជននេះ",
   movements_slip_id_material_id_key: "ប័ណ្ណនេះបានរក្សាទុករួចហើយ",
   materials_code: "លេខកូដនេះមានរួចហើយ",
   tools_code: "លេខកូដនេះមានរួចហើយ",

@@ -32,6 +32,28 @@ export const MOVEMENT_TYPE: Record<string, { label: string; tone: Tone }> = {
   adjust: { label: "កែតាមការរាប់", tone: "warn" },
 };
 
+/** Money, always with cents. */
+export const usd = (n: number | null | undefined) =>
+  n == null ? "–" : `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
+  unpaid: { label: "មិនទាន់បង់", tone: "bad" },
+  partial: { label: "បង់ខ្លះ", tone: "warn" },
+  paid: { label: "បង់រួច", tone: "ok" },
+};
+
+export const invoiceStatus = (i: { total: number; paid: number }) => (i.paid >= i.total ? "paid" : i.paid > 0 ? "partial" : "unpaid");
+
+export const CASH_KIND: Record<string, { label: string; tone: Tone }> = {
+  income: { label: "ចំណូល", tone: "ok" },
+  expense: { label: "ចំណាយ", tone: "bad" },
+  purchase: { label: "ទិញទំនិញចូលស្តុក", tone: "info" },
+};
+
+export const METHOD: Record<string, string> = { cash: "សាច់ប្រាក់", bank: "ធនាគារ" };
+
+export const CASH_CATEGORIES = ["ប្រាក់ខែបុគ្គលិក", "ដឹកជញ្ជូន", "ប្រេងឥន្ធនៈ", "ជួលទីតាំង", "ទឹក ភ្លើង និងអ៊ីនធឺណិត", "ជួសជុល", "ពន្ធ", "ទិញទំនិញ", "ផ្សេងៗ"];
+
 export const REQUEST_STATUS: Record<string, { label: string; tone: Tone }> = {
   pending: { label: "រង់ចាំអនុម័ត", tone: "warn" },
   approved: { label: "បានអនុម័ត", tone: "ok" },

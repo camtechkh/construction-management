@@ -1,7 +1,7 @@
 import { getT, pageTitle } from "@/lib/i18n";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
-import { PackageMinus, PackagePlus, Pencil } from "lucide-react";
+import { PackageMinus, PackagePlus, ShoppingCart, Pencil } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { Fold } from "@/components/change-form";
 import { MovementTable } from "@/components/movement-table";
@@ -32,6 +32,7 @@ export default async function Material({ params }: IdParams) {
         {!m.archived && (
           <>
             <Link className="btn btn-main" href={`/stock/in?m=${id}`}><PackagePlus aria-hidden /> {t("ទទួលចូល")}</Link>
+            <Link className="btn btn-main" href={`/invoices/new?m=${id}`}><ShoppingCart aria-hidden /> {t("លក់ទំនិញ")}</Link>
             <Link className="btn btn-main" href={`/stock/out?m=${id}`}><PackageMinus aria-hidden /> {t("បើកចេញ")}</Link>
             <Link className="btn" href={`/materials/${id}/edit`}><Pencil aria-hidden /> {t("កែ")}</Link>
           </>

@@ -38,6 +38,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
       line(contact || " "),
       line(section.heading ? `${report.title}: ${section.heading}` : report.title, { fontWeight: "bold", fontSize: 13, align: "center" }),
       line(report.sub, { align: "center" }),
+      ...(report.info ?? []).map(([k, v]) => line(`${k}: ${v}`)),
       line(`${t("ថ្ងៃទាញចេញ")}: ${time(new Date())}`, { align: "right" }),
     ];
     const titles = section.columns.map((c) => ({
@@ -54,9 +55,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
         ...GRID,
       })),
     );
+    const totals = (section.totals ?? []).map(([label, amount]) => [
+      { value: label, columnSpan: span - 1, align: "right" as const, fontWeight: "bold" as const, ...GRID },
+      ...Array(span - 2).fill(null),
+      { value: amount, align: "right" as const, fontWeight: "bold" as const, ...GRID },
+    ]);
     return {
       sheet: (section.heading ?? report.title).replace(/[\\/?*[\]:]/g, " ").slice(0, 28) + (i ? ` ${i + 1}` : ""),
-      data: [...head, titles, ...body] as SheetData,
+      data: [...head, titles, ...body, ...totals] as SheetData,
       columns: section.columns.map((c, j) => ({
         width: Math.min(45, Math.max(6, c.label.length + 3, ...section.rows.slice(0, 500).map((r) => String(r[j] ?? "").length + 2))),
       })),
@@ -72,7 +78,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
   return new Response(new Uint8Array(file), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${kind}-${today()}.xlsx"`,
+      "Content-Disposition": `attachment; filename="${report.file ?? `${kind}-${today()}`}.xlsx"`,
       "Cache-Control": "no-store",
     },
   });

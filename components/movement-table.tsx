@@ -33,7 +33,7 @@ export async function MovementTable({ rows, user, hideMaterial }: { rows: Row[];
           <tr key={v.id} className={v.voided ? "text-soft" : ""}>
             <td className="whitespace-nowrap">
               {day(v.date)}
-              <span className="block"><Badge tone={v.voided ? "muted" : MOVEMENT_TYPE[v.type].tone}>{t(MOVEMENT_TYPE[v.type].label)}</Badge></span>
+              <span className="block"><Badge tone={v.voided ? "muted" : MOVEMENT_TYPE[v.type].tone}>{t(v.invoice_id ? "លក់" : MOVEMENT_TYPE[v.type].label)}</Badge></span>
             </td>
             {!hideMaterial && (
               <td>
@@ -49,7 +49,7 @@ export async function MovementTable({ rows, user, hideMaterial }: { rows: Row[];
               <span className="block sm:hidden">{action(v)}</span>
             </td>
             <td className="hidden md:table-cell">{v.person}<span className="block text-sm text-soft">{v.project}</span>{v.note && <span className="block text-sm text-soft">{v.note}</span>}</td>
-            <td className="hidden lg:table-cell">{v.ref_no}</td>
+            <td className="hidden lg:table-cell">{v.invoice_id ? <Link className="link" href={`/invoices/${v.invoice_id}`}>{v.ref_no}</Link> : v.ref_no}</td>
             <td className="hidden lg:table-cell">{v.user_name}</td>
             <td className="hidden text-right sm:table-cell">{action(v)}</td>
           </tr>

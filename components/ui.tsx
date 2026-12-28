@@ -37,6 +37,20 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`inline-block rounded px-2 text-sm leading-6 whitespace-nowrap ${TONES[tone]}`}>{children}</span>;
 }
 
+/** A row of key figures above a list. */
+export function Totals({ items }: { items: [string, string][] }) {
+  return (
+    <dl className="mb-4 grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3">
+      {items.map(([label, value]) => (
+        <div key={label} className="flex items-baseline justify-between gap-3 bg-white px-4 py-3 sm:block">
+          <dt className="text-sm text-soft">{label}</dt>
+          <dd className="text-xl font-semibold tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function Table({ children, empty }: { children: ReactNode; empty?: ReactNode }) {
   if (empty) return <div className="card text-soft">{empty}</div>;
   return (

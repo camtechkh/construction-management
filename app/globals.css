@@ -153,6 +153,39 @@
     text-align: center;
     padding-bottom: 0.9em;
   }
+  .sheet-info {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.1em 2em;
+    padding-bottom: 1em;
+  }
+  .sheet-info div {
+    display: flex;
+    gap: 0.6em;
+  }
+  .sheet-info dt {
+    flex: none;
+    color: #444;
+  }
+  .sheet-info dt::after {
+    content: ":";
+  }
+  .sheet-info dd {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .sheet tfoot {
+    display: table-row-group; /* browsers repeat a real footer on every printed page */
+  }
+  .sheet tfoot td {
+    font-weight: 600;
+    background: #f1f5f4;
+  }
+  .sheet-sign {
+    display: flex;
+    justify-content: space-around;
+    padding: 1.5em 0 5em;
+  }
   .sheet-heading {
     font-weight: 600;
     padding-bottom: 0.3em;

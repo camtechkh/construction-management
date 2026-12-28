@@ -4,7 +4,7 @@ import { today } from "./format";
 import { asDate, asId, like } from "./params";
 
 /** What a list page's address may contain. Each list uses the parts that make sense for it. */
-export type ListParams = Partial<Record<"q" | "category" | "low" | "type" | "status" | "show" | "project" | "user" | "from" | "to", string>>;
+export type ListParams = Partial<Record<"q" | "category" | "low" | "type" | "status" | "show" | "project" | "user" | "customer" | "kind" | "method" | "id" | "from" | "to", string>>;
 
 const localDate = (column: string) => `(${column} AT TIME ZONE 'Asia/Phnom_Penh')::date`;
 
@@ -158,8 +158,76 @@ export function listRequests(f: ListParams, onlyUser: number | null, limit: numb
   );
 }
 
-export async function categories(table: "materials" | "tools"): Promise<[string, string][]> {
-  const rows = await query(`SELECT DISTINCT category AS v FROM ${table} WHERE category IS NOT NULL AND NOT archived ORDER BY 1`);
+export function listCustomers(f: ListParams & { id?: string }, limit: number, offset: number) {
+  return run(
+    `SELECT c.*, ${localDate("c.created_at")} AS added, count(*) OVER () AS total, s.invoices, s.bought, s.owed
+     FROM customers c CROSS JOIN LATERAL (
+       SELECT count(*) AS invoices, coalesce(sum(x.total), 0) AS bought, coalesce(sum(x.total - x.paid), 0) AS owed
+       FROM invoices i JOIN invoice_totals x ON x.id = i.id WHERE i.customer_id = c.id AND NOT i.voided) s`,
+    where(
+      ["NOT c.archived", true],
+      ["c.id = ?", asId(f.id)],
+      ["concat_ws(' ', c.code, c.name, c.phone, c.address) ILIKE ?", like(f.q)],
+      ["s.owed > 0", f.status === "owing"],
+      [`${localDate("c.created_at")} >= ?`, asDate(f.from)],
+      [`${localDate("c.created_at")} <= ?`, asDate(f.to)],
+    ),
+    "c.name, c.id",
+    limit,
+    offset,
+  );
+}
+
+const STATUS_SQL: Record<string, string> = { paid: "x.paid >= x.total", partial: "x.paid > 0 AND x.paid < x.total", unpaid: "x.paid = 0 AND x.total > 0", owing: "x.paid < x.total" };
+
+/** sum_total and sum_paid cover every matching invoice, not only this page. */
+export function listInvoices(f: ListParams & { live?: boolean }, limit: number, offset: number) {
+  return run(
+    `SELECT i.*, x.subtotal, x.net, x.vat, x.total AS amount, x.paid, x.total - x.paid AS owed, c.name AS customer, c.phone, u.name AS user_name,
+       count(*) OVER () AS total, sum(x.total) FILTER (WHERE NOT i.voided) OVER () AS sum_total, sum(x.paid) FILTER (WHERE NOT i.voided) OVER () AS sum_paid
+     FROM invoices i JOIN invoice_totals x ON x.id = i.id JOIN users u ON u.id = i.created_by LEFT JOIN customers c ON c.id = i.customer_id`,
+    where(
+      ["concat_ws(' ', i.code, c.code, c.name, c.phone, i.note) ILIKE ?", like(f.q)],
+      ["i.customer_id = ?", asId(f.customer)],
+      [`${STATUS_SQL[f.status ?? ""]} AND NOT i.voided`, Object.hasOwn(STATUS_SQL, f.status ?? "")],
+      ["i.date >= ?", asDate(f.from)],
+      ["i.date <= ?", asDate(f.to)],
+      ["NOT i.voided", !!f.live],
+    ),
+    "i.date DESC, i.id DESC",
+    limit,
+    offset,
+  );
+}
+
+/** sum_in and sum_out cover every matching entry, not only this page. */
+export function listCash(f: ListParams & { live?: boolean }, limit: number, offset: number) {
+  return run(
+    `SELECT m.*, i.code AS invoice, u.name AS user_name, count(*) OVER () AS total,
+       coalesce(sum(m.amount) FILTER (WHERE m.kind = 'income' AND NOT m.voided) OVER (), 0) AS sum_in,
+       coalesce(sum(m.amount) FILTER (WHERE m.kind <> 'income' AND NOT m.voided) OVER (), 0) AS sum_out
+     FROM cash m JOIN users u ON u.id = m.created_by LEFT JOIN invoices i ON i.id = m.invoice_id`,
+    where(
+      ["concat_ws(' ', m.category, m.party, m.ref_no, m.note, i.code) ILIKE ?", like(f.q)],
+      ["m.kind = ?", f.kind],
+      ["m.category = ?", f.category],
+      ["m.method = ?", f.method],
+      ["m.date >= ?", asDate(f.from)],
+      ["m.date <= ?", asDate(f.to)],
+      ["NOT m.voided", !!f.live],
+    ),
+    "m.date DESC, m.id DESC",
+    limit,
+    offset,
+  );
+}
+
+export async function customerOptions(): Promise<[string, string][]> {
+  return (await query("SELECT id, name FROM customers WHERE NOT archived ORDER BY name")).map((c) => [String(c.id), c.name]);
+}
+
+export async function categories(table: "materials" | "tools" | "cash"): Promise<[string, string][]> {
+  const rows = await query(`SELECT DISTINCT category AS v FROM ${table} WHERE category IS NOT NULL AND NOT ${table === "cash" ? "voided" : "archived"} ORDER BY 1`);
   return rows.map((r) => [r.v, r.v]);
 }
 

@@ -1,17 +1,20 @@
 // The editable fields of each kind of record. Forms, validation, change
 // requests and the before/after comparison are all driven by this list.
-export type Entity = "material" | "movement" | "tool" | "loan" | "project";
+export type Entity = "material" | "movement" | "tool" | "loan" | "project" | "customer" | "invoice" | "cash";
 export type Value = string | number | null;
 export type Values = Record<string, Value>;
 
 export type Field = {
   key: string;
   label: string;
-  type: "text" | "number" | "date" | "textarea" | "project" | "photo";
+  type: "text" | "number" | "date" | "textarea" | "project" | "customer" | "photo" | "select";
   required?: boolean;
+  /** Rounded to whole cents. */
+  money?: boolean;
+  options?: Record<string, string>;
   positive?: boolean;
   hint?: string;
-  suggest?: "material_categories" | "tool_categories" | "units" | "brands" | "suppliers";
+  suggest?: "material_categories" | "tool_categories" | "units" | "brands" | "suppliers" | "cash_categories";
 };
 
 export const ENTITY_LABEL: Record<Entity, string> = {
@@ -20,6 +23,9 @@ export const ENTITY_LABEL: Record<Entity, string> = {
   tool: "គ្រឿងម៉ូទ័រ",
   loan: "ការយកគ្រឿងម៉ូទ័រប្រើ",
   project: "ការដ្ឋាន",
+  customer: "អតិថិជន",
+  invoice: "វិក្កយបត្រ",
+  cash: "ចំណូល ចំណាយ",
 };
 
 /** Everything that can appear in the activity log. */
@@ -89,10 +95,42 @@ const FIELDS: Record<Entity, Field[]> = {
     { key: "location", label: "ទីតាំង", type: "text" },
     note,
   ],
+  customer: [
+    { key: "code", label: "លេខកូដ", type: "text", required: true },
+    { key: "name", label: "ឈ្មោះអតិថិជន", type: "text", required: true },
+    { key: "phone", label: "លេខទូរស័ព្ទ", type: "text" },
+    { key: "tax_id", label: "លេខអត្តសញ្ញាណកម្មសារពើពន្ធ (VAT TIN)", type: "text" },
+    { key: "address", label: "អាសយដ្ឋាន", type: "textarea" },
+    note,
+  ],
+  invoice: [
+    { key: "customer_id", label: "អតិថិជន", type: "customer" },
+    { key: "date", label: "កាលបរិច្ឆេទ", type: "date", required: true },
+    { key: "due_date", label: "ថ្ងៃត្រូវបង់ប្រាក់", type: "date" },
+    { key: "discount", label: "បញ្ចុះតម្លៃ ($)", type: "number", money: true },
+    { key: "vat_rate", label: "អាករ VAT (%)", type: "number", money: true },
+    note,
+  ],
+  cash: [
+    { key: "date", label: "កាលបរិច្ឆេទ", type: "date", required: true },
+    { key: "amount", label: "ចំនួនប្រាក់ ($)", type: "number", required: true, positive: true, money: true },
+    { key: "category", label: "ប្រភេទ", type: "text", required: true, suggest: "cash_categories" },
+    { key: "method", label: "វិធីបង់ប្រាក់", type: "select", required: true, options: { cash: "សាច់ប្រាក់", bank: "ធនាគារ" } },
+    { key: "party", label: "បង់ដោយ / បង់ទៅ", type: "text" },
+    { key: "ref_no", label: "លេខវិក្កយបត្រ / ប័ណ្ណ", type: "text" },
+    note,
+  ],
 };
 
-export function fieldsFor(entity: Entity, row?: { type?: string; returned_date?: string | null }): Field[] {
+export function fieldsFor(entity: Entity, row?: { type?: string; returned_date?: string | null; invoice_id?: number | null }): Field[] {
   const fields = FIELDS[entity];
+  if (entity === "movement" && row?.invoice_id) {
+    // The date, customer and number belong to the invoice.
+    return fields
+      .filter((f) => f.key === "qty" || f.key === "unit_price" || f.key === "note")
+      .map((f) => (f.key === "unit_price" ? { ...f, required: true } : f));
+  }
+  if (entity === "cash" && row?.invoice_id) return fields.filter((f) => f.key !== "category" && f.key !== "party");
   if (entity === "movement") {
     return fields
       .filter((f) => (f.key === "unit_price" ? row?.type === "in" : f.key === "project_id" ? row?.type === "out" : true))

@@ -15,6 +15,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const groups: NavGroup[] = [
     { items: [{ href: "/", label: t("ទិដ្ឋភាពទូទៅ") }, { href: "/requests", label: t("សំណើសុំកែ"), count: user.pending }] },
     {
+      title: t("ការលក់ និងប្រាក់"),
+      items: [
+        { href: "/invoices/new", label: t("លក់ទំនិញ") },
+        { href: "/invoices", label: t("វិក្កយបត្រ") },
+        { href: "/customers", label: t("អតិថិជន") },
+        { href: "/cash", label: t("ចំណូល ចំណាយ") },
+      ],
+    },
+    {
       title: t("ស្តុកសម្ភារៈ"),
       items: [
         { href: "/materials", label: t("បញ្ជីសម្ភារៈ") },
@@ -34,7 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     {
       title: t("ផ្សេងៗ"),
       items: [
-        { href: "/closing", label: t("បិទបញ្ជី") },
+        { href: "/closing", label: t("របាយការណ៍ និងបិទបញ្ជី") },
         { href: "/projects", label: t("ការដ្ឋាន") },
         ...(admin
           ? ([

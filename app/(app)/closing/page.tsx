@@ -8,13 +8,14 @@ import Link from "@/components/link";
 import { Badge, ExportBar, PageHeader, Table } from "@/components/ui";
 import { closeBooks, reopenBooks } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
+import { financeReport } from "@/lib/finance";
 import { closingReport, neighbours, readPeriod, type By } from "@/lib/closing";
 import { query } from "@/lib/db";
-import { day, num, time } from "@/lib/format";
+import { day, num, time, usd } from "@/lib/format";
 import { categories } from "@/lib/lists";
 import { readSearch, type Search } from "@/lib/params";
 
-export const generateMetadata = pageTitle("បិទបញ្ជី");
+export const generateMetadata = pageTitle("របាយការណ៍ និងបិទបញ្ជី");
 
 const TABS: [By, string][] = [["day", "ប្រចាំថ្ងៃ"], ["week", "ប្រចាំសប្ដាហ៍"], ["month", "ប្រចាំខែ"], ["range", "ចន្លោះថ្ងៃ"]];
 
@@ -24,8 +25,9 @@ export default async function Closing({ searchParams }: { searchParams: Search }
   const admin = user.role === "admin";
   const { params } = await readSearch(searchParams, ["by", "date", "from", "to", "q", "category"]);
   const p = readPeriod(params);
-  const [r, closings, types] = await Promise.all([
+  const [r, f, closings, types] = await Promise.all([
     closingReport(p.from, p.to, params),
+    financeReport(p.from, p.to),
     query("SELECT c.*, u.name FROM closings c JOIN users u ON u.id = c.closed_by ORDER BY c.to_date DESC, c.id DESC LIMIT 30"),
     categories("materials"),
   ]);
@@ -37,6 +39,11 @@ export default async function Closing({ searchParams }: { searchParams: Search }
   const narrowed: Record<string, string> = { ...(params.q && { q: params.q }), ...(params.category && { category: params.category }) };
   const latest = closings.find((c) => !c.sample)?.id;
   const stats: [string, string][] = [
+    [t("ការលក់"), usd(f.sales.total)],
+    [t("ប្រាក់ទទួលពីអតិថិជន"), usd(f.cash.received)],
+    [t("ចំណាយ"), usd(f.cash.spent)],
+    admin ? [t("ចំណេញសុទ្ធ"), usd(f.profit)] : [t("សាច់ប្រាក់ចូល ដកចេញ"), usd(f.balance)],
+    [t("អតិថិជននៅជំពាក់ចុងគ្រា"), usd(f.owed)],
     [t("សម្ភារៈមានចលនា"), t("{0} មុខ", r.materials.filter((m) => m.received || m.issued || m.adjusted).length)],
     [t("តម្លៃទិញចូល"), `$${num(r.cost, 2)}`],
     [t("គ្រឿងម៉ូទ័របើកចេញ"), num(r.tools.out)],
@@ -45,7 +52,7 @@ export default async function Closing({ searchParams }: { searchParams: Search }
   ];
   return (
     <>
-      <PageHeader icon={CalendarCheck} title={t("បិទបញ្ជី")} sub={t("សង្ខេបស្តុកដើមគ្រា ចូល ចេញ និងចុងគ្រា។")}>
+      <PageHeader icon={CalendarCheck} title={t("របាយការណ៍ និងបិទបញ្ជី")} sub={t("សង្ខេបការលក់ ចំណូល ចំណាយ និងស្តុក។")}>
         <ExportBar kind="closing" params={{ ...address, ...narrowed }} />
       </PageHeader>
 
@@ -89,7 +96,7 @@ export default async function Closing({ searchParams }: { searchParams: Search }
         </div>
         <dl className="grid grid-cols-2 gap-px bg-line sm:grid-cols-5">
           {stats.map(([k, v], i) => (
-            <div key={k} className={`flex flex-col-reverse justify-end bg-white p-4 ${i === 0 ? "col-span-2 sm:col-span-1" : ""}`}>
+            <div key={k} className={`flex flex-col-reverse justify-end bg-white p-4 ${i === stats.length - 1 && stats.length % 2 ? "col-span-2 sm:col-span-1" : ""}`}>
               <dt className="text-sm text-soft">{k}</dt>
               <dd className="text-2xl leading-9 font-semibold tabular-nums">{v}</dd>
             </div>
@@ -98,6 +105,44 @@ export default async function Closing({ searchParams }: { searchParams: Search }
       </section>
 
       <div className="space-y-6">
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+          <section>
+            <h2 className="mb-2">{t("ការលក់ ចំណូល និងចំណាយ")}</h2>
+            <Table>
+              <tbody>
+                {f.lines(admin).map((l) => (
+                  <tr key={l.label} className={l.strong ? "font-semibold" : ""}><td>{t(l.label)}</td><td className={`n ${l.amount < 0 ? "text-bad" : ""}`}>{usd(l.amount)}</td></tr>
+                ))}
+              </tbody>
+            </Table>
+            {admin && f.sales.uncosted > 0 && <p className="mt-2 text-sm text-warn">{t("ទំនិញលក់ {0} ជួរ មិនមានតម្លៃទិញ ដូច្នេះចំណេញអាចច្រើនជាងការពិត។", f.sales.uncosted)}</p>}
+          </section>
+          <div className="space-y-6">
+            <section>
+              <h2 className="mb-2">{t("ចំណាយតាមប្រភេទ")}</h2>
+              <Table empty={!f.expenses.length && t("គ្មានទិន្នន័យ")}>
+                <tbody>{f.expenses.map((x) => <tr key={x.category}><td>{x.category}</td><td className="n">{usd(x.amount)}</td></tr>)}</tbody>
+              </Table>
+            </section>
+            <section>
+              <h2 className="mb-2">{t("លក់តាមអតិថិជន")}</h2>
+              <Table empty={!f.customers.length && t("គ្មានទិន្នន័យ")}>
+                <tbody>{f.customers.map((x) => <tr key={x.id ?? 0}><td>{x.name ?? t("អតិថិជនទូទៅ")}</td><td className="n">{usd(x.amount)}</td></tr>)}</tbody>
+              </Table>
+            </section>
+          </div>
+        </div>
+        {f.goods.length > 0 && (
+          <section>
+            <h2 className="mb-2">{t("ទំនិញលក់បាន")}</h2>
+            <Table>
+              <thead><tr><th>{t("ទំនិញ")}</th><th className="n">{t("ចំនួន")}</th><th className="n">{t("សរុប")}</th></tr></thead>
+              <tbody>
+                {f.goods.map((x) => <tr key={x.id}><td><Link className="link" href={`/materials/${x.id}`}>{x.name}</Link></td><td className="n">{num(x.qty)} {x.unit}</td><td className="n font-medium">{usd(x.amount)}</td></tr>)}
+              </tbody>
+            </Table>
+          </section>
+        )}
         <section>
           <h2 className="mb-2">{t("ស្តុកសម្ភារៈ")}</h2>
           <Table empty={!r.materials.length && t("មិនមានស្តុក ឬចលនាក្នុងរយៈពេលនេះទេ។")}>
@@ -135,7 +180,7 @@ export default async function Closing({ searchParams }: { searchParams: Search }
 
         {admin && !closed && (
           <Fold title={t("បិទបញ្ជី {0}", label)}>
-            <p>{t("ក្រោយពេលបិទ គ្មានអ្នកណាអាចបញ្ចូល កែ ឬលុបស្តុកសម្ភារៈចាប់ពីថ្ងៃទី {0} ថយក្រោយបានទេ រហូតដល់ Admin បើកបញ្ជីវិញ។", day(p.to))}</p>
+            <p>{t("ក្រោយពេលបិទ គ្មានអ្នកណាអាចបញ្ចូល កែ ឬលុបស្តុក ការលក់ ចំណូល និងចំណាយចាប់ពីថ្ងៃទី {0} ថយក្រោយបានទេ រហូតដល់ Admin បើកបញ្ជីវិញ។", day(p.to))}</p>
             <ActionForm action={closeBooks.bind(null, p.from, p.to, new URLSearchParams(address).toString())} submit={t("បិទបញ្ជី")}>
               <div>
                 <label className="label" htmlFor="closing-note">{t("កំណត់ចំណាំ")}</label>

@@ -5,7 +5,7 @@ import { assertOpen } from "./closing";
 import type { Row } from "./db";
 import { UserError } from "./errors";
 import { fieldsFor, type Entity, type Field, type Values } from "./fields";
-import { day, num, today } from "./format";
+import { day, num, today, usd } from "./format";
 
 export type Action = "update" | "delete" | "undo_return";
 
@@ -15,7 +15,13 @@ const TABLE: Record<Entity, string> = {
   tool: "tools",
   loan: "loans",
   project: "projects",
+  customer: "customers",
+  invoice: "invoices",
+  cash: "cash",
 };
+
+/** Records with a date that a closing locks. */
+const DATED: Entity[] = ["movement", "invoice", "cash"];
 
 /** Reads a form into clean values, or throws a message the user can act on. */
 export function parseFields(fields: Field[], form: FormData): Values {
@@ -26,7 +32,7 @@ export function parseFields(fields: Field[], form: FormData): Values {
       if (f.required) throw new UserError("សូមបំពេញ «{0}»", f.label);
       out[f.key] = null;
     } else if (f.type === "number") {
-      out[f.key] = parseNumber(raw, f.label, f.positive);
+      out[f.key] = parseNumber(raw, f.label, f.positive, f.money ? 2 : 3);
     } else if (f.type === "photo") {
       if (!/^\d{1,9}$/.test(raw)) throw new UserError("រូបភាពមិនត្រឹមត្រូវ");
       out[f.key] = Number(raw);
@@ -34,6 +40,12 @@ export function parseFields(fields: Field[], form: FormData): Values {
       const id = Number(raw);
       if (!Number.isInteger(id)) throw new UserError("ការដ្ឋានមិនត្រឹមត្រូវ");
       out[f.key] = id;
+    } else if (f.type === "customer") {
+      if (!/^\d{1,9}$/.test(raw)) throw new UserError("«{0}» មិនត្រឹមត្រូវ", f.label);
+      out[f.key] = Number(raw);
+    } else if (f.type === "select") {
+      if (!Object.hasOwn(f.options ?? {}, raw)) throw new UserError("«{0}» មិនត្រឹមត្រូវ", f.label);
+      out[f.key] = raw;
     } else if (f.type === "date") {
       out[f.key] = parseDate(raw, f.label, f.key !== "due_date");
     } else {
@@ -44,10 +56,10 @@ export function parseFields(fields: Field[], form: FormData): Values {
   return out;
 }
 
-export function parseNumber(raw: string, label: string, positive = false): number {
+export function parseNumber(raw: string, label: string, positive = false, digits = 3): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0 || n > 1e9) throw new UserError("«{0}» មិនត្រឹមត្រូវ", label);
-  const rounded = Math.round(n * 1000) / 1000;
+  const rounded = Math.round(n * 10 ** digits) / 10 ** digits;
   if (positive && rounded === 0) throw new UserError("«{0}» ត្រូវតែធំជាង 0", label);
   return rounded;
 }
@@ -81,7 +93,10 @@ export async function audit(
 
 /** Loads one live record, locked until the transaction ends. */
 export async function lockRecord(c: PoolClient, entity: Entity, id: number): Promise<Row> {
-  const gone = entity === "movement" || entity === "loan" ? "voided" : "archived";
+  const gone = entity === "loan" || DATED.includes(entity) ? "voided" : "archived";
+  // Whatever touches an invoice locks the invoice first, so two people cannot deadlock.
+  if (entity === "movement" || entity === "cash")
+    await c.query(`SELECT id FROM invoices WHERE id = (SELECT invoice_id FROM ${TABLE[entity]} WHERE id = $1) FOR UPDATE`, [id]);
   const { rows } = await c.query(`SELECT * FROM ${TABLE[entity]} WHERE id = $1 AND NOT ${gone} FOR UPDATE`, [id]);
   if (!rows[0]) throw new UserError("រកមិនឃើញទិន្នន័យនេះ ឬវាត្រូវបានលុបហើយ");
   return entity === "movement" ? { ...rows[0], qty: Math.abs(rows[0].delta) } : rows[0];
@@ -96,6 +111,14 @@ export async function describe(c: PoolClient, entity: Entity, row: Row): Promise
     const t = (await c.query("SELECT code, name FROM tools WHERE id = $1", [row.tool_id])).rows[0];
     return `${t.code} ${t.name}: ${row.borrower} (${day(row.out_date)})`;
   }
+  if (entity === "invoice") {
+    const { rows } = await c.query(
+      "SELECT x.total, c.name FROM invoices i JOIN invoice_totals x ON x.id = i.id LEFT JOIN customers c ON c.id = i.customer_id WHERE i.id = $1",
+      [row.id],
+    );
+    return [row.code, rows[0].name, usd(rows[0].total), `(${day(row.date)})`].filter(Boolean).join(" ");
+  }
+  if (entity === "cash") return [usd(row.amount), row.category, row.party, row.ref_no, `(${day(row.date)})`].filter(Boolean).join(" ");
   return row.code ? `${row.code} ${row.name}` : row.name;
 }
 
@@ -130,7 +153,7 @@ export function checkAction(entity: Entity, row: Row, action: Action) {
  */
 export async function applyChange(c: PoolClient, user: User, entity: Entity, row: Row, action: Action, changes: Values) {
   checkAction(entity, row, action);
-  if (entity === "movement") await assertOpen(c, row.date, String(changes.date ?? row.date));
+  await assertDatesOpen(c, entity, row, changes);
 
   if (action === "update") {
     const { qty, ...columns } = changes;
@@ -145,6 +168,14 @@ export async function applyChange(c: PoolClient, user: User, entity: Entity, row
       const set = keys.map((k, i) => `${k} = $${i + 2}`).join(", ");
       await c.query(`UPDATE ${TABLE[entity]} SET ${set} WHERE id = $1`, [row.id, ...keys.map((k) => columns[k])]);
     }
+    if (entity === "invoice") {
+      await c.query(
+        "UPDATE movements v SET date = i.date, person = (SELECT name FROM customers WHERE id = i.customer_id) FROM invoices i WHERE i.id = $1 AND v.invoice_id = i.id",
+        [row.id],
+      );
+      await c.query("UPDATE cash SET party = (SELECT name FROM customers WHERE id = $2) WHERE invoice_id = $1", [row.id, changes.customer_id ?? ("customer_id" in changes ? null : row.customer_id)]);
+    }
+    await checkInvoice(c, entity === "invoice" ? row.id : row.invoice_id);
     return;
   }
 
@@ -164,12 +195,45 @@ export async function applyChange(c: PoolClient, user: User, entity: Entity, row
   if (entity === "movement") {
     await addStock(c, row.material_id, -row.delta);
     await c.query("UPDATE movements SET voided = true WHERE id = $1", [row.id]);
+    await checkInvoice(c, row.invoice_id);
+  } else if (entity === "invoice") {
+    if ((await c.query("SELECT 1 FROM cash WHERE invoice_id = $1 AND NOT voided", [row.id])).rowCount)
+      throw new UserError("វិក្កយបត្រនេះមានការបង់ប្រាក់។ សូមលុបការបង់ប្រាក់ជាមុនសិន");
+    const { rows } = await c.query("UPDATE movements SET voided = true WHERE invoice_id = $1 AND NOT voided RETURNING material_id, delta", [row.id]);
+    rows.sort((a, b) => a.material_id - b.material_id);
+    for (const line of rows) await addStock(c, line.material_id, -line.delta);
+    await c.query("UPDATE invoices SET voided = true WHERE id = $1", [row.id]);
+  } else if (entity === "cash") {
+    await c.query("UPDATE cash SET voided = true WHERE id = $1", [row.id]);
   } else if (entity === "loan") {
     await c.query("UPDATE loans SET voided = true WHERE id = $1", [row.id]);
     if (!row.returned_date) await c.query("UPDATE tools SET status = 'available' WHERE id = $1", [row.tool_id]);
   } else {
+    if (entity === "customer") {
+      const { rows } = await c.query("SELECT 1 FROM invoices i JOIN invoice_totals x ON x.id = i.id WHERE i.customer_id = $1 AND NOT i.voided AND x.total > x.paid", [row.id]);
+      if (rows.length) throw new UserError("មិនអាចលុបបានទេ ព្រោះអតិថិជននេះនៅជំពាក់ប្រាក់");
+    }
     await c.query(`UPDATE ${TABLE[entity]} SET archived = true WHERE id = $1`, [row.id]);
   }
+}
+
+/** Refuses edits and deletions of records whose old or new date is in a closed period. */
+export async function assertDatesOpen(c: PoolClient, entity: Entity, row: Row, changes: Values) {
+  if (DATED.includes(entity)) await assertOpen(c, row.date, String(changes.date ?? row.date));
+}
+
+/** An invoice must keep at least one line, and can never be paid more than its total. */
+export async function checkInvoice(c: PoolClient, id: number | null) {
+  if (!id) return;
+  await c.query("SELECT id FROM invoices WHERE id = $1 FOR UPDATE", [id]);
+  const { rows } = await c.query(
+    "SELECT net, total, paid, EXISTS (SELECT 1 FROM movements WHERE invoice_id = $1 AND NOT voided) AS filled FROM invoice_totals WHERE id = $1",
+    [id],
+  );
+  const { net, total, paid, filled } = rows[0];
+  if (!filled) throw new UserError("វិក្កយបត្រត្រូវមានទំនិញយ៉ាងតិចមួយ។ បើចង់លុបទាំងអស់ សូមលុបវិក្កយបត្រ");
+  if (net < 0) throw new UserError("ការបញ្ចុះតម្លៃមិនអាចលើសតម្លៃទំនិញបានទេ");
+  if (paid > total) throw new UserError("ប្រាក់ដែលបានបង់ {0} លើសតម្លៃវិក្កយបត្រ {1}", usd(paid), usd(total));
 }
 
 export async function addStock(c: PoolClient, materialId: number, delta: number) {

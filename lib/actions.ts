@@ -8,8 +8,10 @@ import { createSession, destroySession, requireAdmin, requireUser, type User } f
 import {
   addStock,
   applyChange,
+  assertDatesOpen,
   audit,
   checkAction,
+  checkInvoice,
   describe,
   diff,
   lockRecord,
@@ -22,7 +24,7 @@ import { assertOpen } from "./closing";
 import { query, tx } from "./db";
 import { guard, UserError, type ActionState } from "./errors";
 import { fieldsFor, fieldsForNew, isEntity, type Entity, type Values } from "./fields";
-import { day, num, today } from "./format";
+import { day, num, today, usd } from "./format";
 import { insertSample, removeSample } from "./sample";
 import { hashPassword, verifyPassword } from "./password.mjs";
 
@@ -136,20 +138,34 @@ export async function toggleUser(id: number, _: ActionState): Promise<ActionStat
 
 // ---------- Entering data (admin and staff) ----------
 
-async function nextCode(c: PoolClient, table: "materials" | "tools"): Promise<string> {
-  const [seq, prefix] = table === "materials" ? ["material_code_seq", "MAT"] : ["tool_code_seq", "MC"];
+const CODES = {
+  materials: ["material_code_seq", "MAT"],
+  tools: ["tool_code_seq", "MC"],
+  customers: ["customer_code_seq", "CUS"],
+} as const;
+
+async function nextCode(c: PoolClient, table: keyof typeof CODES): Promise<string> {
+  const [seq, prefix] = CODES[table];
   for (;;) {
     const { rows } = await c.query("SELECT nextval($1) AS n", [seq]);
     const code = `${prefix}-${String(rows[0].n).padStart(4, "0")}`;
-    const taken = await c.query(`SELECT 1 FROM ${table} WHERE lower(code) = lower($1) AND NOT archived`, [code]);
+    const taken = await c.query(`SELECT 1 FROM ${table} WHERE lower(code) = lower($1)`, [code]);
     if (!taken.rowCount) return code;
   }
+}
+
+/** Invoice numbers have no gaps: a sale that fails gives its number back. */
+async function nextInvoice(c: PoolClient): Promise<string> {
+  await c.query("SELECT pg_advisory_xact_lock(727277)");
+  const { rows } = await c.query("SELECT coalesce(max(substring(code FROM '^INV-([0-9]+)$')::int), 0) + 1 AS n FROM invoices");
+  return `INV-${String(rows[0].n).padStart(5, "0")}`;
 }
 
 const CREATE = {
   material: { table: "materials", path: "/materials" },
   tool: { table: "tools", path: "/tools" },
   project: { table: "projects", path: "/projects" },
+  customer: { table: "customers", path: "/customers" },
 } as const;
 
 export async function createRecord(entity: keyof typeof CREATE, _: ActionState, form: FormData): Promise<ActionState> {
@@ -174,6 +190,27 @@ export async function createRecord(entity: keyof typeof CREATE, _: ActionState, 
   return done(state, entity === "project" ? "/projects?saved=1" : `${target.path}/${id}?saved=1`);
 }
 
+function readSlipId(form: FormData) {
+  const slip = text(form, "slip_id");
+  if (!/^[0-9a-f-]{36}$/.test(slip)) throw new UserError("ទម្រង់មិនត្រឹមត្រូវ សូមបើកទំព័រនេះម្ដងទៀត");
+  return slip;
+}
+
+/** The goods on a slip or invoice, always in the same order so that two slips cannot deadlock. */
+function readLines(form: FormData) {
+  const qtys = form.getAll("qty").map(String);
+  const prices = form.getAll("unit_price").map(String);
+  const lines = form
+    .getAll("material_id")
+    .map((v, i) => ({ id: Number(v), qty: qtys[i]?.trim() ?? "", price: prices[i]?.trim() ?? "" }))
+    .filter((l) => l.id || l.qty);
+  if (!lines.length) throw new UserError("សូមជ្រើសរើសសម្ភារៈយ៉ាងតិចមួយ");
+  if (lines.some((l) => !Number.isInteger(l.id) || l.id < 1)) throw new UserError("មានជួរដែលមិនទាន់ជ្រើសរើសសម្ភារៈ");
+  if (new Set(lines.map((l) => l.id)).size !== lines.length)
+    throw new UserError("សម្ភារៈដដែលមានលើសពីមួយជួរ។ សូមបូកចំនួនបញ្ចូលគ្នា");
+  return lines.sort((a, b) => a.id - b.id);
+}
+
 export async function saveSlip(type: "in" | "out", _: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
   if (type !== "in" && type !== "out") return guard(async () => { throw new UserError("ប្រភេទប័ណ្ណមិនត្រឹមត្រូវ"); });
@@ -181,20 +218,9 @@ export async function saveSlip(type: "in" | "out", _: ActionState, form: FormDat
     const shared = fieldsFor("movement", { type }).filter((f) => f.key !== "qty" && f.key !== "unit_price");
     const head = parseFields(shared, form);
     if (type === "out" && !head.person && !head.project_id) throw new UserError("សូមបំពេញអ្នកទទួល ឬជ្រើសរើសការដ្ឋាន");
-    const slip = text(form, "slip_id");
-    if (!/^[0-9a-f-]{36}$/.test(slip)) throw new UserError("ទម្រង់មិនត្រឹមត្រូវ សូមបើកទំព័រនេះម្ដងទៀត");
+    const slip = readSlipId(form);
 
-    const qtys = form.getAll("qty").map(String);
-    const prices = form.getAll("unit_price").map(String);
-    const lines = form
-      .getAll("material_id")
-      .map((v, i) => ({ id: Number(v), qty: qtys[i]?.trim() ?? "", price: prices[i]?.trim() ?? "" }))
-      .filter((l) => l.id || l.qty);
-    if (!lines.length) throw new UserError("សូមជ្រើសរើសសម្ភារៈយ៉ាងតិចមួយ");
-    if (lines.some((l) => !Number.isInteger(l.id) || l.id < 1)) throw new UserError("មានជួរដែលមិនទាន់ជ្រើសរើសសម្ភារៈ");
-    if (new Set(lines.map((l) => l.id)).size !== lines.length)
-      throw new UserError("សម្ភារៈដដែលមានលើសពីមួយជួរ។ សូមបូកចំនួនបញ្ចូលគ្នា");
-    lines.sort((a, b) => a.id - b.id); // same lock order for every slip, so two slips cannot deadlock
+    const lines = readLines(form);
 
     await tx(async (c) => {
       await assertOpen(c, String(head.date));
@@ -218,6 +244,98 @@ export async function saveSlip(type: "in" | "out", _: ActionState, form: FormDat
     });
   });
   return done(state, "/movements?saved=1");
+}
+
+/** A sale: takes the goods out of stock, and records the first payment if there is one. */
+export async function saveInvoice(_: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  let id = 0;
+  const state = await guard(async () => {
+    const head = parseFields(fieldsFor("invoice"), form);
+    const slip = readSlipId(form);
+    const lines = readLines(form);
+    const paid = text(form, "paid") ? parseNumber(text(form, "paid"), "ប្រាក់បានបង់", false, 2) : 0;
+    const method = text(form, "method") === "bank" ? "bank" : "cash";
+    const newName = text(form, "new_customer");
+    if (newName.length > 200 || text(form, "new_phone").length > 50) throw new UserError("«{0}» វែងពេក", "ឈ្មោះអតិថិជន");
+
+    await tx(async (c) => {
+      await assertOpen(c, String(head.date));
+      if (newName) {
+        const { rows } = await c.query("INSERT INTO customers (code, name, phone) VALUES ($1,$2,$3) RETURNING *", [
+          await nextCode(c, "customers"), newName, text(form, "new_phone") || null,
+        ]);
+        head.customer_id = rows[0].id;
+        await audit(c, user, "បង្កើតថ្មី", "customer", rows[0].id, await describe(c, "customer", rows[0]));
+      }
+      const customer = head.customer_id
+        ? (await c.query("SELECT name FROM customers WHERE id = $1 AND NOT archived", [head.customer_id])).rows[0]
+        : null;
+      if (head.customer_id && !customer) throw new UserError("រកមិនឃើញអតិថិជននេះ");
+      const code = await nextInvoice(c);
+      const { rows } = await c.query(
+        `INSERT INTO invoices (slip_id, code, customer_id, date, due_date, discount, vat_rate, note, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [slip, code, head.customer_id, head.date, head.due_date, head.discount, head.vat_rate, head.note, user.id],
+      );
+      id = rows[0].id;
+      for (const line of lines) {
+        const m = (
+          await c.query(
+            `SELECT name, unit, qty, coalesce(cost_price, (SELECT unit_price FROM movements WHERE material_id = m.id AND type = 'in' AND NOT voided AND unit_price IS NOT NULL ORDER BY date DESC, id DESC LIMIT 1)) AS cost
+             FROM materials m WHERE id = $1 FOR UPDATE`,
+            [line.id],
+          )
+        ).rows[0];
+        if (!m) throw new UserError("រកមិនឃើញសម្ភារៈ");
+        const qty = parseNumber(line.qty, m.name, true);
+        if (!line.price) throw new UserError("សូមបំពេញ «{0}»", "តម្លៃលក់");
+        if (qty > m.qty) throw new UserError("{0} នៅសល់តែ {1} {2} មិនគ្រប់សម្រាប់បើកចេញ {3}", m.name, m.qty, m.unit, qty);
+        await c.query(
+          `INSERT INTO movements (slip_id, material_id, type, delta, unit_price, unit_cost, person, ref_no, date, created_by, invoice_id)
+           VALUES ($1,$2,'out',$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [slip, line.id, -qty, parseNumber(line.price, "តម្លៃលក់"), m.cost, customer?.name ?? null, code, head.date, user.id, id],
+        );
+        await addStock(c, line.id, -qty);
+      }
+      if (paid) {
+        await c.query(
+          "INSERT INTO cash (slip_id, kind, invoice_id, date, amount, method, party, ref_no, created_by) VALUES ($1,'income',$2,$3,$4,$5,$6,$7,$8)",
+          [slip, id, head.date, paid, method, customer?.name ?? null, code, user.id],
+        );
+      }
+      await checkInvoice(c, id);
+      await audit(c, user, "លក់ទំនិញ", "invoice", id, await describe(c, "invoice", rows[0]), paid ? { note: usd(paid) } : {});
+    });
+  });
+  return done(state, `/invoices/${id}?saved=1`);
+}
+
+/** Money in or out. With an invoice it is the customer paying that invoice. */
+export async function saveCash(kind: "income" | "expense" | "purchase", invoiceId: number | null, _: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  if (!["income", "expense", "purchase"].includes(kind)) return guard(async () => { throw new UserError("ប្រភេទទិន្នន័យមិនត្រឹមត្រូវ"); });
+  const state = await guard(async () => {
+    const v = parseFields(fieldsFor("cash", { invoice_id: invoiceId }), form);
+    const slip = readSlipId(form);
+    await tx(async (c) => {
+      await assertOpen(c, String(v.date));
+      if (invoiceId) {
+        const invoice = await lockRecord(c, "invoice", invoiceId);
+        v.ref_no ??= invoice.code;
+        v.party = (await c.query("SELECT name FROM customers WHERE id = $1", [invoice.customer_id])).rows[0]?.name ?? null;
+      }
+      const { rows } = await c.query(
+        `INSERT INTO cash (slip_id, kind, invoice_id, date, amount, category, method, party, ref_no, note, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        [slip, invoiceId ? "income" : kind, invoiceId, v.date, v.amount, v.category ?? null, v.method, v.party, v.ref_no, v.note, user.id],
+      );
+      await checkInvoice(c, invoiceId);
+      const action = invoiceId ? "ទទួលប្រាក់ពីអតិថិជន" : { income: "កត់ត្រាចំណូល", expense: "កត់ត្រាចំណាយ", purchase: "បង់ប្រាក់ទិញទំនិញ" }[kind];
+      await audit(c, user, action, invoiceId ? "invoice" : "cash", invoiceId ?? rows[0].id, await describe(c, "cash", rows[0]));
+    });
+  });
+  return done(state, invoiceId ? `/invoices/${invoiceId}?saved=1` : "/cash?saved=1");
 }
 
 /** Stock count: the admin enters what is really on the shelf and the difference is recorded. */
@@ -324,6 +442,9 @@ const HOME: Record<Entity, string> = {
   tool: "/tools",
   loan: "/loans",
   project: "/projects",
+  customer: "/customers",
+  invoice: "/invoices",
+  cash: "/cash",
 };
 
 const ACTIONS: Action[] = ["update", "delete", "undo_return"];
@@ -337,9 +458,11 @@ export async function submitChange(
 ): Promise<ActionState> {
   const user = await requireUser();
   if (!isEntity(entity) || !ACTIONS.includes(action)) return guard(async () => { throw new UserError("សំណើមិនត្រឹមត្រូវ"); });
+  let invoice: number | null = null;
   const state = await guard(() =>
     tx(async (c) => {
       const row = await lockRecord(c, entity, id);
+      if (entity === "movement" || entity === "cash") invoice = row.invoice_id;
       checkAction(entity, row, action);
       let before: Values = {};
       let changes: Values = {};
@@ -356,7 +479,7 @@ export async function submitChange(
         });
         return;
       }
-      if (entity === "movement") await assertOpen(c, row.date, String(changes.date ?? row.date));
+      await assertDatesOpen(c, entity, row, changes);
       const reason = text(form, "reason");
       if (!reason) throw new UserError("សូមសរសេរមូលហេតុ ដើម្បីឱ្យអ្នកគ្រប់គ្រងពិនិត្យ");
       if (reason.length > 1000) throw new UserError("មូលហេតុវែងពេក");
@@ -369,7 +492,8 @@ export async function submitChange(
     }),
   );
   if (user.role !== "admin") return done(state, "/requests?sent=1");
-  const gone = action === "delete" || entity === "project" || entity === "movement";
+  if (invoice) return done(state, `/invoices/${invoice}?saved=1`);
+  const gone = action === "delete" || entity === "project" || entity === "movement" || entity === "cash";
   return done(state, `${HOME[entity]}${gone ? "" : `/${id}`}?saved=1`);
 }
 
@@ -427,11 +551,14 @@ export async function closeBooks(from: string, to: string, back: string, _: Acti
     await tx(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(727275)");
       const { rows } = await c.query(
-        `SELECT count(*) AS n FROM change_requests r JOIN movements v ON v.id = r.entity_id
-         WHERE r.entity = 'movement' AND r.status = 'pending' AND v.date <= $1`,
+        `SELECT count(*) AS n FROM change_requests r
+         LEFT JOIN movements v ON r.entity = 'movement' AND v.id = r.entity_id
+         LEFT JOIN invoices i ON r.entity = 'invoice' AND i.id = r.entity_id
+         LEFT JOIN cash m ON r.entity = 'cash' AND m.id = r.entity_id
+         WHERE r.status = 'pending' AND coalesce(v.date, i.date, m.date) <= $1`,
         [to],
       );
-      if (rows[0].n) throw new UserError("មានសំណើសុំកែស្តុក {0} កំពុងរង់ចាំ។ សូមអនុម័ត ឬបដិសេធជាមុនសិន", rows[0].n);
+      if (rows[0].n) throw new UserError("មានសំណើសុំកែ {0} កំពុងរង់ចាំ។ សូមអនុម័ត ឬបដិសេធជាមុនសិន", rows[0].n);
       const closing = await c.query("INSERT INTO closings (from_date, to_date, note, closed_by) VALUES ($1,$2,$3,$4) RETURNING id", [
         from,
         to,

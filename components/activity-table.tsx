@@ -6,7 +6,7 @@ import { ChangeList } from "./change-list";
 import Link from "./link";
 import { Badge, Table } from "./ui";
 
-const PAGES: Record<string, string> = { material: "/materials", tool: "/tools", loan: "/loans" };
+const PAGES: Record<string, string> = { material: "/materials", tool: "/tools", loan: "/loans", customer: "/customers", invoice: "/invoices", cash: "/cash" };
 
 export async function ActivityTable({ rows }: { rows: Row[] }) {
   const [t, projects] = await Promise.all([getT(), query("SELECT id, name FROM projects")]);

@@ -1,7 +1,7 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import type { User } from "./auth";
-import { day, num, today } from "./format";
+import { day, num, today, usd } from "./format";
 import { drawing } from "./sample-art";
 
 const ago = (days: number) => {
@@ -9,6 +9,7 @@ const ago = (days: number) => {
   d.setUTCDate(d.getUTCDate() - days);
   return d.toISOString().slice(0, 10);
 };
+const cents = (n: number) => Math.round(n * 100) / 100;
 const at = (date: string, hour = 9) => {
   const moment = new Date(`${date}T${String(hour).padStart(2, "0")}:15:00+07:00`);
   return moment < new Date() ? moment : new Date();
@@ -82,6 +83,36 @@ const LOANS: Loan[] = [
   [4, "ជាង ដារ៉ា", "012 555 104", 2, 6, -2, null, null],
 ];
 
+const CUSTOMERS = [
+  ["DEMO-C01", "ក្រុមហ៊ុន សំណង់ អង្គរ", "012 555 201", "ផ្លូវ 271 ភ្នំពេញ", "K001-000000001"],
+  ["DEMO-C02", "លោក ចាន់ វិសាល", "012 555 202", "ខណ្ឌ សែនសុខ ភ្នំពេញ", null],
+  ["DEMO-C03", "ហាងគ្រឿងសំណង់ ដារា", "012 555 203", "តាខ្មៅ កណ្ដាល", null],
+  ["DEMO-C04", "អ្នកស្រី ស្រីមុំ", "012 555 204", "កំពង់ស្ពឺ", null],
+];
+
+type Sale = { customer: number | null; days: number; due?: number; discount?: number; vat?: number; lines: [number, number][]; paid: [number, number | "rest"][] };
+const SALES: Sale[] = [
+  { customer: 0, days: 24, due: 10, vat: 10, lines: [[0, 60], [2, 40]], paid: [[24, 300], [12, "rest"]] },
+  { customer: 1, days: 19, discount: 5, lines: [[8, 2], [11, 20]], paid: [[19, "rest"]] },
+  { customer: null, days: 13, lines: [[6, 10], [9, 3]], paid: [[13, "rest"]] },
+  { customer: 2, days: 9, due: -5, lines: [[0, 80], [5, 1500]], paid: [[9, 250]] },
+  { customer: 3, days: 5, lines: [[10, 40]], paid: [[5, "rest"]] },
+  { customer: 0, days: 3, due: -12, vat: 10, lines: [[2, 60], [3, 10]], paid: [] },
+  { customer: null, days: 1, lines: [[0, 10], [9, 2]], paid: [[1, "rest"]] },
+  { customer: 1, days: 0, discount: 2, lines: [[11, 15], [6, 8]], paid: [[0, "rest"]] },
+];
+
+// kind, days ago, amount, category, method, party
+const CASH: [string, number, number, string, string, string | null][] = [
+  ["purchase", 29, 1440, "ទិញទំនិញ", "bank", "ដេប៉ូ ស៊ីម៉ងត៍ រុងរឿង"],
+  ["expense", 28, 180, "ជួលទីតាំង", "bank", "ម្ចាស់ឃ្លាំង"],
+  ["expense", 20, 45, "ទឹក ភ្លើង និងអ៊ីនធឺណិត", "cash", null],
+  ["income", 15, 60, "លក់សំបកបាវ និងដែកអេតចាយ", "cash", "ឈ្មួញអេតចាយ"],
+  ["expense", 11, 35, "ដឹកជញ្ជូន", "cash", "រថយន្តដឹក សុផល"],
+  ["expense", 6, 28.5, "ប្រេងឥន្ធនៈ", "cash", null],
+  ["expense", 2, 120, "ប្រាក់ខែបុគ្គលិក", "cash", "កម្មករលើកដាក់"],
+];
+
 /** Returns false, and adds nothing, when the sample data is already there. */
 export async function insertSample(c: PoolClient, admin: User) {
   await c.query("SELECT pg_advisory_xact_lock(727276)");
@@ -102,7 +133,8 @@ export async function insertSample(c: PoolClient, admin: User) {
   const photoIds = await insertMany(c, "photos", ["type", "full_size", "thumb"], arts.map((a) => ["image/svg+xml", drawing(a), drawing(a)]));
   const photo = (art: string) => photoIds[arts.indexOf(art)];
 
-  const stock = MATERIALS.map((_, i) => MOVES.filter((m) => m[0] === i).reduce((n, m) => n + m[2], 0));
+  const stock = MATERIALS.map((_, i) => MOVES.filter((m) => m[0] === i).reduce((n, m) => n + m[2], 0)
+    - SALES.flatMap((s) => s.lines).filter(([m]) => m === i).reduce((n, [, qty]) => n + qty, 0));
   const materials = await insertMany(
     c,
     "materials",
@@ -136,6 +168,53 @@ export async function insertSample(c: PoolClient, admin: User) {
       ];
     }),
   );
+
+  const customers: number[] = [];
+  for (const [i, x] of CUSTOMERS.entries()) {
+    const { rows } = await c.query("SELECT id FROM customers WHERE code = $1 AND NOT archived", [x[0]]);
+    customers.push(rows[0]?.id ?? (await insertMany(c, "customers", ["code", "name", "phone", "address", "tax_id", "created_at"], [[...x, at(ago(40 - i))]]))[0]);
+  }
+  for (const [n, s] of SALES.entries()) {
+    const code = `DEMO-INV-${String(n + 1).padStart(2, "0")}`;
+    const who = s.customer === null ? null : CUSTOMERS[s.customer][1];
+    const net = s.lines.reduce((sum, [m, qty]) => sum + qty * MATERIALS[m][8], 0) - (s.discount ?? 0);
+    const total = cents(net + cents((net * (s.vat ?? 0)) / 100));
+    const [invoice] = await insertMany(
+      c,
+      "invoices",
+      ["slip_id", "code", "customer_id", "date", "due_date", "discount", "vat_rate", "created_by", "created_at"],
+      [[crypto.randomUUID(), code, s.customer === null ? null : customers[s.customer], ago(s.days), s.due === undefined ? null : ago(s.due), s.discount ?? null, s.vat ?? null, staff, at(ago(s.days), 13)]],
+    );
+    const slip = crypto.randomUUID();
+    await insertMany(
+      c,
+      "movements",
+      ["slip_id", "material_id", "type", "delta", "unit_price", "unit_cost", "person", "ref_no", "date", "created_by", "created_at", "invoice_id"],
+      s.lines.map(([m, qty]) => [slip, materials[m], "out", -qty, MATERIALS[m][8], MATERIALS[m][7], who, code, ago(s.days), staff, at(ago(s.days), 13), invoice]),
+    );
+    let left = total;
+    for (const [days, part] of s.paid) {
+      const amount = part === "rest" ? cents(left) : part;
+      left -= amount;
+      await insertMany(
+        c,
+        "cash",
+        ["slip_id", "kind", "invoice_id", "date", "amount", "method", "party", "ref_no", "created_by", "created_at"],
+        [[crypto.randomUUID(), "income", invoice, ago(days), amount, n % 2 ? "cash" : "bank", who, code, staff, at(ago(days), 14)]],
+      );
+    }
+    note(s.days, 13, staff, "លក់ទំនិញ", "invoice", invoice, [code, who, usd(total), `(${day(ago(s.days))})`].filter(Boolean).join(" "));
+  }
+  const cash = await insertMany(
+    c,
+    "cash",
+    ["slip_id", "kind", "date", "amount", "category", "method", "party", "created_by", "created_at"],
+    CASH.map(([kind, days, ...x]) => [crypto.randomUUID(), kind, ago(days), ...x, staff, at(ago(days), 15)]),
+  );
+  CASH.forEach(([kind, days, amount, category, , party], i) => {
+    const action = { income: "កត់ត្រាចំណូល", expense: "កត់ត្រាចំណាយ" }[kind] ?? "បង់ប្រាក់ទិញទំនិញ";
+    note(days, 15, staff, action, "cash", cash[i], [usd(amount), category, party, `(${day(ago(days))})`].filter(Boolean).join(" "));
+  });
 
   const loanLabel = (l: Loan) => `${TOOLS[l[0]][1]} ${TOOLS[l[0]][2]}: ${l[1]} (${day(ago(l[4]))})`;
   const loans = await insertMany(
@@ -180,7 +259,23 @@ export async function removeSample(c: PoolClient) {
   await c.query("SELECT pg_advisory_xact_lock(727276)");
   const goods = "(SELECT id FROM materials WHERE sample)";
   const machines = "(SELECT id FROM tools WHERE sample)";
+  const sales = "(SELECT id FROM invoices WHERE sample)";
   const steps = [
+    // An invoice with sample goods goes as a whole, and any real goods on it return to stock.
+    `UPDATE invoices SET sample = true WHERE id IN (SELECT invoice_id FROM movements WHERE material_id IN ${goods})`,
+    `UPDATE materials m SET qty = m.qty + v.qty
+     FROM (SELECT material_id, -sum(delta) AS qty FROM movements WHERE invoice_id IN ${sales} AND NOT voided GROUP BY 1) v
+     WHERE v.material_id = m.id AND NOT m.sample`,
+    `DELETE FROM change_requests WHERE (entity = 'invoice' AND entity_id IN ${sales})
+       OR (entity = 'movement' AND entity_id IN (SELECT id FROM movements WHERE invoice_id IN ${sales}))
+       OR (entity = 'cash' AND entity_id IN (SELECT id FROM cash WHERE sample OR invoice_id IN ${sales}))
+       OR (entity = 'customer' AND entity_id IN (SELECT id FROM customers WHERE sample))`,
+    `DELETE FROM cash WHERE sample OR invoice_id IN ${sales}`,
+    `DELETE FROM movements WHERE invoice_id IN ${sales}`,
+    "DELETE FROM invoices WHERE sample",
+    // A sample customer on a real invoice becomes a real customer.
+    "UPDATE customers c SET sample = false WHERE sample AND EXISTS (SELECT 1 FROM invoices WHERE customer_id = c.id)",
+    "DELETE FROM customers WHERE sample",
     `DELETE FROM change_requests WHERE sample
        OR (entity = 'material' AND entity_id IN ${goods}) OR (entity = 'tool' AND entity_id IN ${machines})
        OR (entity = 'project' AND entity_id IN (SELECT id FROM projects WHERE sample))

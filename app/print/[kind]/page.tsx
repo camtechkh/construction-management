@@ -22,7 +22,7 @@ export default async function Print({ params, searchParams }: { params: Promise<
       report={forPaper(report)}
       business={business}
       printedAt={time(new Date())}
-      file={`${kind}-${today()}`}
+      file={report.file ?? `${kind}-${today()}`}
       excel={`/export/${kind}?${new URLSearchParams(filters)}`}
       go={go === "image" || go === "pdf" ? go : undefined}
       full={report.sections.some((s) => s.rows.length === MAX_ROWS)}

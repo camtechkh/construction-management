@@ -4,9 +4,12 @@ import {
   Clock,
   DatabaseZap,
   Drill,
+  HandCoins,
   Package,
   PackageMinus,
   PackagePlus,
+  Receipt,
+  ShoppingCart,
   TriangleAlert,
   Truck,
   Undo2,
@@ -18,7 +21,7 @@ import Link from "@/components/link";
 import { Badge, PageHeader, Table } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { query } from "@/lib/db";
-import { day, MOVEMENT_TYPE, num, today } from "@/lib/format";
+import { day, MOVEMENT_TYPE, num, today, usd } from "@/lib/format";
 import { getT } from "@/lib/i18n";
 import { listActivity } from "@/lib/lists";
 
@@ -36,6 +39,8 @@ export default async function Home() {
               (SELECT count(*) FROM tools WHERE NOT archived AND status = 'repair') AS repair,
               (SELECT count(*) FROM loans WHERE returned_date IS NULL AND NOT voided AND due_date < $1) AS late,
               (SELECT sum(qty * cost_price) FROM materials WHERE NOT archived) AS value,
+              (SELECT coalesce(sum(x.total), 0) FROM invoices i JOIN invoice_totals x ON x.id = i.id WHERE NOT i.voided AND i.date = $1) AS sold,
+              (SELECT coalesce(sum(x.total - x.paid), 0) FROM invoices i JOIN invoice_totals x ON x.id = i.id WHERE NOT i.voided) AS owed,
               EXISTS (SELECT 1 FROM users WHERE sample) AS sample`,
       [now],
     ),
@@ -48,13 +53,15 @@ export default async function Home() {
       [now],
     ),
     query(
-      `SELECT v.id, v.type, v.delta, v.date, m.id AS material_id, m.name, m.unit, p.name AS project FROM movements v
+      `SELECT v.id, v.type, v.invoice_id, v.delta, v.date, m.id AS material_id, m.name, m.unit, p.name AS project FROM movements v
        JOIN materials m ON m.id = v.material_id LEFT JOIN projects p ON p.id = v.project_id
        WHERE NOT v.voided ORDER BY v.date DESC, v.id DESC LIMIT 8`,
     ),
     admin ? listActivity({}, 8, 0) : [],
   ]);
   const stats: [LucideIcon, string, string, string, string][] = [
+    [Receipt, t("លក់ថ្ងៃនេះ"), usd(c.sold), `/invoices?from=${now}`, "text-ok bg-ok/10"],
+    [HandCoins, t("អតិថិជននៅជំពាក់"), usd(c.owed), "/invoices?status=owing", "text-bad bg-bad/10"],
     [Package, t("សម្ភារៈទាំងអស់"), num(c.materials), "/materials", "text-frame bg-frame/10"],
     [TriangleAlert, t("សម្ភារៈជិតអស់"), num(c.low), "/materials?low=1", "text-bad bg-bad/10"],
     [CircleDollarSign, t("តម្លៃស្តុក (តាមតម្លៃទិញ)"), `$${num(c.value ?? 0, 0)}`, "/materials", "text-ok bg-ok/10"],
@@ -65,6 +72,7 @@ export default async function Home() {
     [ClipboardCheck, t("សំណើរង់ចាំ"), num(user.pending), "/requests", "text-accent bg-accent/10"],
   ];
   const actions: [LucideIcon, string, string][] = [
+    [ShoppingCart, t("លក់ទំនិញ"), "/invoices/new"],
     [PackagePlus, t("ទទួលសម្ភារៈចូល"), "/stock/in"],
     [PackageMinus, t("បើកសម្ភារៈចេញ"), "/stock/out"],
     [Truck, t("បើកគ្រឿងម៉ូទ័រចេញ"), "/checkout"],
@@ -79,12 +87,12 @@ export default async function Home() {
           <Link className="btn" href="/settings#sample"><DatabaseZap aria-hidden /> {t("ទិន្នន័យគំរូ")}</Link>
         </p>
       )}
-      <div className="mb-5 grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-2 xl:grid-cols-5">
         {actions.map(([Icon, label, href]) => (
-          <Link key={href} className="btn btn-main flex-col py-3 text-center whitespace-normal sm:flex-row" href={href}><Icon aria-hidden /> {label}</Link>
+          <Link key={href} className={`btn btn-main flex-col py-3 text-center whitespace-normal sm:flex-row ${href === "/invoices/new" ? "col-span-2 xl:col-span-1" : ""}`} href={href}><Icon aria-hidden /> {label}</Link>
         ))}
       </div>
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {stats.map(([Icon, label, n, href, tone]) => (
           <Link key={label} href={href} className="flex items-center gap-3 rounded-lg border border-line bg-white p-3 hover:border-soft sm:p-4">
             <span className={`hidden size-12 shrink-0 place-items-center rounded-lg sm:grid ${tone}`}><Icon aria-hidden className="size-6" /></span>
@@ -133,7 +141,7 @@ export default async function Home() {
               {recent.map((v) => (
                 <tr key={v.id}>
                   <td className="whitespace-nowrap">
-                    {day(v.date)} <span className="block sm:ml-3 sm:inline"><Badge tone={MOVEMENT_TYPE[v.type].tone}>{t(MOVEMENT_TYPE[v.type].label)}</Badge></span>
+                    {day(v.date)} <span className="block sm:ml-3 sm:inline"><Badge tone={MOVEMENT_TYPE[v.type].tone}>{t(v.invoice_id ? "លក់" : MOVEMENT_TYPE[v.type].label)}</Badge></span>
                   </td>
                   <td><Link className="link" href={`/materials/${v.material_id}`}>{v.name}</Link></td>
                   <td className="hidden sm:table-cell">{v.project}</td>

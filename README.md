@@ -1,6 +1,6 @@
 # ឃ្លាំងសំណង់
 
-កម្មវិធី Web សម្រាប់គ្រប់គ្រងឃ្លាំងក្រុមហ៊ុនសំណង់៖ ស្តុកសម្ភារៈ (ចូល / ចេញ) និងគ្រឿងម៉ូទ័រ (បើកចេញប្រើ រួចប្រគល់វិញ តាមលេខកូដរៀងៗខ្លួន)។
+កម្មវិធី Web សម្រាប់គ្រប់គ្រងឃ្លាំងក្រុមហ៊ុនសំណង់៖ ស្តុកសម្ភារៈ (ចូល / ចេញ) ការលក់ (វិក្កយបត្រ អតិថិជន ចំណូល ចំណាយ) និងគ្រឿងម៉ូទ័រ (បើកចេញប្រើ រួចប្រគល់វិញ តាមលេខកូដរៀងៗខ្លួន)។
 
 ## ដាក់ឱ្យដំណើរការលើ Vercel
 
@@ -20,10 +20,11 @@
 
 | | Admin | Staff |
 |---|---|---|
-| បញ្ចូលសម្ភារៈ គ្រឿងម៉ូទ័រ ការដ្ឋាន ចេញ ចូល ប្រគល់វិញ | បាន | បាន |
+| លក់ទំនិញ កត់ត្រាចំណូល ចំណាយ បញ្ចូលសម្ភារៈ គ្រឿងម៉ូទ័រ ការដ្ឋាន ចេញ ចូល ប្រគល់វិញ | បាន | បាន |
 | កែ ឬលុបទិន្នន័យដែលបានបញ្ចូល | បានភ្លាម | ត្រូវផ្ញើសំណើ ហើយរង់ចាំ Admin អនុម័ត |
 | រាប់ស្តុក, កត់ត្រាម៉ាស៊ីនបាត់ក្រៅពេលប្រគល់ | បាន | មិនបាន |
 | បិទបញ្ជី, បើកបញ្ជីវិញ, ព័ត៌មានក្រុមហ៊ុន Logo និងទិន្នន័យគំរូ | បាន | មើលរបាយការណ៍បាន តែបិទមិនបាន |
+| មើលថ្លៃដើមលក់ និងប្រាក់ចំណេញក្នុងរបាយការណ៍ | បាន | មិនបាន |
 | អ្នកប្រើប្រាស់, តាមដានសកម្មភាព | បាន | មិនបាន |
 
 ## For developers
@@ -43,6 +44,8 @@ npm run dev
 - `lib/reports.ts` defines every exportable list; paper (A4/A5), picture, PDF and Excel output all read from it.
 - Khmer text is the translation key; `lib/en.ts` holds the English. `npm run check` type-checks and reports texts without English.
 - Rows made by the sample data button have `sample = true`. A new table with sample rows needs that column and a step in `removeSample` (`lib/sample.ts`).
-- A closing locks stock movements dated on or before its last day. Every write to `movements` must call `assertOpen` first.
+- The lines of an invoice are `movements` rows with an `invoice_id`; the view `invoice_totals` adds them up. After changing any part of an invoice, call `checkInvoice`.
+- `cash` holds money in and out. Kind `purchase` (paying for stock) never counts against profit, because goods become a cost when they are sold.
+- A closing locks stock movements, invoices and cash entries dated on or before its last day. Every write to them must call `assertOpen` first.
 - `vercel.json` pins functions to Singapore (`sin1`). Keep the database in the same region.
 - `materials.qty` is a running balance. Change it only together with a row in `movements`.

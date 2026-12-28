@@ -120,7 +120,7 @@ export function PrintView({ report, business, printedAt, file, excel, full, go }
       <div aria-hidden className="h-0 overflow-hidden print:hidden">
         <div ref={measure} className="sheet" style={style}>
           {head}
-          {sections.map((s, i) => <SheetTable key={i} section={s} from={0} to={s.rows.length} />)}
+          {sections.map((s, i) => <SheetTable key={i} section={s} from={0} to={s.rows.length} signatures={i === sections.length - 1 ? report.signatures : undefined} />)}
           <SheetFoot page={1} pages={1} />
         </div>
       </div>
@@ -131,7 +131,7 @@ export function PrintView({ report, business, printedAt, file, excel, full, go }
           <div key={p} className="sheet mx-auto flex flex-col shadow-md print:shadow-none" style={{ ...style, height: paper.height }}>
             {head}
             {parts.map((part) => (
-              <SheetTable key={part.section} section={sections[part.section]} from={part.from} to={part.to} widths={layout!.widths[part.section]} />
+              <SheetTable key={part.section} section={sections[part.section]} from={part.from} to={part.to} widths={layout!.widths[part.section]} signatures={part.section === sections.length - 1 ? report.signatures : undefined} />
             ))}
             <SheetFoot page={p + 1} pages={pages.length} />
           </div>
@@ -205,12 +205,16 @@ function SheetHead({ report, business, printedAt }: Pick<Props, "report" | "busi
       </div>
       <p className="sheet-title">{report.title}</p>
       <p className="sheet-sub">{report.sub}</p>
+      {report.info && (
+        <dl className="sheet-info">{report.info.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      )}
     </div>
   );
 }
 
-function SheetTable({ section, from, to, widths }: { section: Section; from: number; to: number; widths?: number[] }) {
+function SheetTable({ section, from, to, widths, signatures }: { section: Section; from: number; to: number; widths?: number[]; signatures?: string[] }) {
   const t = useT();
+  const last = to === section.rows.length;
   return (
     <div className="sheet-section">
       {section.heading && <p className="sheet-heading">{from > 0 ? t("{0} (ត)", section.heading) : section.heading}</p>}
@@ -225,7 +229,15 @@ function SheetTable({ section, from, to, widths }: { section: Section; from: num
           ))}
           {!section.rows.length && <tr><td colSpan={section.columns.length}>{t("គ្មានទិន្នន័យ")}</td></tr>}
         </tbody>
+        {last && section.totals && (
+          <tfoot>
+            {section.totals.map(([label, amount]) => (
+              <tr key={label}><td colSpan={section.columns.length - 1} className="r">{label}</td><td className="r short">{amount}</td></tr>
+            ))}
+          </tfoot>
+        )}
       </table>
+      {last && signatures && <div className="sheet-sign">{signatures.map((s) => <p key={s}>{s}</p>)}</div>}
     </div>
   );
 }

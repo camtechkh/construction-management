@@ -65,7 +65,7 @@ export async function closingReport(from: string, to: string, filter: { q?: stri
     query(
       `SELECT p.name AS project, m.code, m.name, m.unit, -sum(v.delta) AS qty
        FROM movements v JOIN materials m ON m.id = v.material_id LEFT JOIN projects p ON p.id = v.project_id
-       WHERE v.type = 'out' AND NOT v.voided AND v.date BETWEEN $1 AND $2
+       WHERE v.type = 'out' AND v.invoice_id IS NULL AND NOT v.voided AND v.date BETWEEN $1 AND $2
          AND ($3::text IS NULL OR concat_ws(' ', m.code, m.name) ILIKE $3) AND ($4::text IS NULL OR m.category = $4)
        GROUP BY p.id, p.name, m.id ORDER BY p.name NULLS LAST, m.name`,
       [from, to, ...only],
@@ -82,11 +82,11 @@ export async function closingReport(from: string, to: string, filter: { q?: stri
   return { materials, projects, tools: t, cost };
 }
 
-/** Refuses to touch stock in a closed period. Holds off a closing until this transaction ends. */
+/** Refuses to touch stock, sales or money in a closed period. Holds off a closing until this transaction ends. */
 export async function assertOpen(c: PoolClient, ...dates: string[]) {
   await c.query("SELECT pg_advisory_xact_lock_shared(727275)");
   const { rows } = await c.query("SELECT max(to_date) AS lock FROM closings WHERE NOT sample");
   const lock = rows[0].lock as string | null;
   const bad = lock && dates.find((d) => d <= lock);
-  if (bad) throw new UserError("បញ្ជីបានបិទរហូតដល់ {0} ដូច្នេះមិនអាចបញ្ចូល ឬកែស្តុកថ្ងៃទី {1} បានទេ។ សូមឱ្យ Admin បើកបញ្ជីវិញជាមុនសិន", day(lock), day(bad));
+  if (bad) throw new UserError("បញ្ជីបានបិទរហូតដល់ {0} ដូច្នេះមិនអាចបញ្ចូល ឬកែទិន្នន័យថ្ងៃទី {1} បានទេ។ សូមឱ្យ Admin បើកបញ្ជីវិញជាមុនសិន", day(lock), day(bad));
 }

@@ -1,0 +1,262 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/kantumruy-pro/wght.css";
+
+:root {
+  --background: #f3f5f8;
+  --foreground: #1b2434;
+  --card: #ffffff;
+  --card-foreground: #1b2434;
+  --popover: #ffffff;
+  --popover-foreground: #1b2434;
+  --primary: #1f4b9c;
+  --primary-foreground: #ffffff;
+  --secondary: #e8edf5;
+  --secondary-foreground: #1b2434;
+  --muted: #edf0f5;
+  --muted-foreground: #556176;
+  --accent: #e6edf9;
+  --accent-foreground: #17397a;
+  --destructive: #b3261e;
+  --border: #d3dae5;
+  --input: #aab5c6;
+  --ring: #5b83cf;
+  --radius: 0.5rem;
+  --ok: #17693f;
+  --warn: #8a5300;
+  --sidebar: 16.5rem;
+}
+
+@theme inline {
+  --font-sans: "Kantumruy Pro Variable", "Khmer OS", "Noto Sans Khmer", system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+}
+
+@theme {
+  /* Khmer letters are small for their size, so small text starts a little larger. */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* Khmer stacks vowels and subscripts above and below the line and needs the extra height. */
+  body {
+    @apply bg-background font-sans text-sm leading-relaxed text-foreground antialiased;
+  }
+  a,
+  button,
+  summary,
+  select,
+  label:has(input[type="checkbox"]) {
+    cursor: pointer;
+  }
+  /* Phones zoom into fields with text smaller than 16px. */
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: max(16px, 1rem) !important;
+    }
+  }
+}
+
+@layer components {
+  .field {
+    @apply block h-10 w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:bg-muted disabled:opacity-70 aria-invalid:border-destructive aria-invalid:ring-destructive/20;
+  }
+  textarea.field {
+    @apply h-auto min-h-20 py-2;
+  }
+  /* The browser draws dates in its own order, so its text is hidden and ours is laid on top. */
+  .date-native {
+    color: transparent !important;
+  }
+  .date-native::-webkit-datetime-edit {
+    opacity: 0;
+  }
+
+  .grid-table {
+    @apply w-full border-separate border-spacing-0 text-left text-sm;
+  }
+  .grid-table :is(th, td) {
+    @apply border-r border-b border-border px-3 py-2 align-middle;
+  }
+  .grid-table :is(th, td):last-child {
+    @apply border-r-0;
+  }
+  .grid-table thead th {
+    @apply sticky top-0 z-[1] bg-secondary font-semibold whitespace-nowrap;
+  }
+  .grid-table tbody tr:last-child td,
+  .grid-table tfoot tr:last-child td {
+    @apply border-b-0;
+  }
+  .grid-table tbody:has(+ tfoot) tr:last-child td {
+    @apply border-b;
+  }
+  .grid-table tbody td {
+    transition: background-color 90ms;
+  }
+  .grid-table tbody tr:is(:hover, :focus-within) td {
+    @apply bg-accent/60;
+  }
+  .grid-table tbody tr td:is(:hover, :active) {
+    @apply bg-accent shadow-[inset_0_0_0_1.5px_var(--ring)];
+  }
+  .grid-table tfoot td {
+    @apply bg-muted font-semibold;
+  }
+  .grid-table .n {
+    @apply text-right whitespace-nowrap tabular-nums;
+  }
+  .link {
+    @apply font-medium text-primary underline-offset-4 hover:underline;
+  }
+}
+
+/* Paper, for print, picture and PDF. Sized in em of the sheet's own font, so the text-size
+   setting of the app never changes what comes out of the printer. */
+@layer components {
+  .sheet {
+    break-after: page;
+  }
+  .sheet-ink {
+    background: #fff;
+    color: #000;
+    box-sizing: border-box;
+    line-height: 1.75;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .sheet:last-child {
+    break-after: auto;
+  }
+  .sheet-company {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    padding-bottom: 0.7em;
+    border-bottom: 2px solid #1f4b9c;
+  }
+  .sheet-company img {
+    width: 5em;
+    height: 5em;
+    object-fit: contain;
+  }
+  .sheet-company strong {
+    display: block;
+    font-size: 1.45em;
+    color: #1f4b9c;
+  }
+  .sheet-printed {
+    margin-left: auto;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .sheet-title {
+    margin-top: 0.7em;
+    text-align: center;
+    font-size: 1.35em;
+    font-weight: 600;
+  }
+  .sheet-sub {
+    text-align: center;
+    padding-bottom: 0.9em;
+  }
+  .sheet-info {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.1em 2em;
+    padding-bottom: 1em;
+  }
+  .sheet-info div {
+    display: flex;
+    gap: 0.6em;
+  }
+  .sheet-info dt {
+    flex: none;
+    color: #444;
+  }
+  .sheet-info dt::after {
+    content: ":";
+  }
+  .sheet-info dd {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .sheet-ink tfoot {
+    display: table-row-group; /* browsers repeat a real footer on every printed page */
+  }
+  .sheet-ink tfoot td {
+    font-weight: 600;
+    background: #eef2f8;
+  }
+  .sheet-sign {
+    display: flex;
+    justify-content: space-around;
+    gap: 1em;
+    padding: 1.5em 0 5em;
+    text-align: center;
+  }
+  .sheet-heading {
+    font-weight: 600;
+    padding-bottom: 0.3em;
+  }
+  .sheet-section {
+    padding-bottom: 1.2em;
+  }
+  .sheet-ink table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .sheet-ink :is(th, td) {
+    border: 1px solid #7d889b;
+    padding: 0.2em 0.5em;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .sheet-ink th {
+    background: #dfe6f2;
+    font-weight: 600;
+    overflow-wrap: normal;
+  }
+  .sheet-ink .r {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet-ink .short {
+    white-space: nowrap;
+  }
+  .sheet-foot {
+    margin-top: auto;
+    text-align: center;
+    color: #444;
+  }
+}
